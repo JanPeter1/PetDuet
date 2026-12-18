@@ -11,12 +11,12 @@
                      "release_notes_de":  "fixed local build"
                  },
     "rules":  {
-                  "latest_version":  "1.0.4",
+                  "latest_version":  "1.2.0",
                   "download_url":  "ota_download.php?type=rules",
-                  "file_size":  24984,
-                  "sha256":  "7c9107c6178803a12acfd114865b83cd637f46aefdbf15441ab5c6e3c48e3b41",
-                  "release_date":  "2026-11-14",
-                  "release_notes_en":  "Updated rules v1.1.0: Inventory-gated feeding, Apple/Snack/Cooked Meal satiety tiers, snack sickness risk, jobs food drops, and magic research.",
-                  "release_notes_de":  "Regelwerk v1.1.0: Fuetterung aus Inventar, Apfel/Snack/Gerichte mit Saettigungsschutz, Snack-Risiko, Jobs mit Essensfunden und Magieforschung."
+                  "file_size":  34045,
+                  "sha256":  "58c2be12cc58c56415873c52fa4286ca49ae2e07d8a935d408eddf2e92590f45",
+                  "release_date":  "2026-12-18",
+                  "release_notes_en":  "Rules v1.2.0: level-based feature unlocks for a slower start, random events, co-op quests, faster early XP curve and a free basic meal.",
+                  "release_notes_de":  "Regelwerk v1.2.0: Features schalten sich Level fuer Level frei, Zufallsereignisse, Koop-Quests, schnellere XP-Kurve am Anfang und ein kostenloses Notfutter."
               }
 }

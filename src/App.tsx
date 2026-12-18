@@ -10,6 +10,8 @@ import {
   InventoryItem,
   TradeOffer,
   MissionActionType,
+  CoopActionType,
+  CoopQuestState,
 } from './types/pet';
 import {
   createInitialPet,
@@ -39,6 +41,21 @@ import { TamagotchiCoreEngine } from './engine/TamagotchiCoreEngine';
 import { convertParsedRecipeToRecipe } from './engine/ConfigParser';
 import { translations, Language } from './utils/i18n';
 import { SPELLS } from './utils/petLogic';
+import {
+  EffectSet,
+  FeatureId,
+  GameEventDef,
+  applyEventStats,
+  expireCoopQuest,
+  getAvailableCoopQuests,
+  getCoopQuestDef,
+  getNewUnlocks,
+  getProgression,
+  recordCoopProgress,
+  rollRandomEvent,
+  setProgressionRules,
+  startCoopQuest,
+} from './engine/progression';
 
 export default function App() {
   // Language State: 'de' | 'en' (default to 'de' as requested by user)
@@ -145,6 +162,24 @@ export default function App() {
   const [coopRemainingSec, setCoopRemainingSec] = useState<number>(0);
   const [isAuroraActive, setIsAuroraActive] = useState<boolean>(false);
   const auroraTimerRef = useRef<number | null>(null);
+
+  // Shared co-op quest of both partners (persisted; on hardware synced via COOP_QUEST_* messages)
+  const [coopQuest, setCoopQuest] = useState<CoopQuestState | null>(() => {
+    try {
+      const raw = localStorage.getItem('cyd_coop_quest');
+      return raw ? (JSON.parse(raw) as CoopQuestState) : null;
+    } catch {
+      return null;
+    }
+  });
+  const coopQuestRef = useRef<CoopQuestState | null>(coopQuest);
+  useEffect(() => {
+    try {
+      localStorage.setItem('cyd_coop_quest', JSON.stringify(coopQuest));
+    } catch {
+      // storage unavailable - quest simply is not persisted
+    }
+  }, [coopQuest]);
 
   // Auto-save to LocalStorage
   useEffect(() => {
@@ -339,14 +374,19 @@ export default function App() {
   }, [coopCastWindow]);
 
   // Notifications Helpers with Auto-Dismiss
-  const triggerNotificationDev1 = (msg: string) => {
+  const notifTimerDev1 = useRef<number | null>(null);
+  const notifTimerDev2 = useRef<number | null>(null);
+
+  const triggerNotificationDev1 = (msg: string, ms = 3000) => {
     setNotifDev1(msg);
-    setTimeout(() => setNotifDev1(null), 3000);
+    if (notifTimerDev1.current) window.clearTimeout(notifTimerDev1.current);
+    notifTimerDev1.current = window.setTimeout(() => setNotifDev1(null), ms);
   };
 
-  const triggerNotificationDev2 = (msg: string) => {
+  const triggerNotificationDev2 = (msg: string, ms = 3000) => {
     setNotifDev2(msg);
-    setTimeout(() => setNotifDev2(null), 3000);
+    if (notifTimerDev2.current) window.clearTimeout(notifTimerDev2.current);
+    notifTimerDev2.current = window.setTimeout(() => setNotifDev2(null), ms);
   };
 
   // Summaries shared across the simulated socket
@@ -593,8 +633,208 @@ export default function App() {
     if (device === 'dev1') {
       addXPDev1(15);
       recordMissionAction('feed', 1);
+      markFeatureUsedDev1('feed');
+    }
+    recordCoop(device === 'dev1' ? 'DEV1' : 'DEV2', 'feed');
+  };
+
+  // =========================================================================
+  // PROGRESSION: setup wizard, unlock toasts, first-use bonus, events, co-op quest
+  // =========================================================================
+
+  // Latest pet snapshots for timers/intervals (avoids stale closures)
+  const dev1Ref = useRef(dev1Pet);
+  const dev2Ref = useRef(dev2Pet);
+  dev1Ref.current = dev1Pet;
+  dev2Ref.current = dev2Pet;
+
+  const fillTemplate = (tpl: string, values: Record<string, string | number>) =>
+    Object.entries(values).reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), tpl);
+
+  /** Finishes the first-start wizard: fresh pet with the chosen name and biome. */
+  const handleSetupComplete = (petName: string, biome: BiomeType) => {
+    setDev1Pet((prev) => ({
+      ...createInitialPet(prev.deviceId, prev.trainerName, biome),
+      id: prev.id,
+      season: prev.season,
+      name: petName || BIOMES[biome].defaultPetName,
+      setupDone: true,
+    }));
+  };
+
+  /** First time a feature is used: small XP bonus once, so exploring is rewarded. */
+  const markFeatureUsedDev1 = (featureId: FeatureId) => {
+    const bonus = getProgression().firstUseBonusXp;
+    const seen = dev1Ref.current.seenFeatures || [];
+    if (!bonus || seen.includes(featureId)) return;
+    dev1Ref.current = { ...dev1Ref.current, seenFeatures: [...seen, featureId] }; // blocks double payout on fast taps
+    setDev1Pet((prev) => {
+      const list = prev.seenFeatures || [];
+      return list.includes(featureId) ? prev : { ...prev, seenFeatures: [...list, featureId] };
+    });
+    addXPDev1(bonus);
+    window.setTimeout(() => triggerNotificationDev1(fillTemplate(t.firstUseBonus, { xp: bonus })), 900);
+  };
+
+  // Level-up: announce newly unlocked features; the simulated partner grows along (keeps co-op testable)
+  const prevLevelRef = useRef(dev1Pet.level);
+  useEffect(() => {
+    const prevLevel = prevLevelRef.current;
+    const level = dev1Pet.level;
+    prevLevelRef.current = level;
+
+    setDev2Pet((prev) =>
+      prev.level >= level
+        ? prev
+        : { ...prev, level, xp: 0, xpNext: getXPForNextLevel(level), phase: checkEvolution(level, prev.phase) }
+    );
+
+    if (level <= prevLevel) return;
+    const fresh = getNewUnlocks(prevLevel, level);
+    if (fresh.length === 0) return;
+    const names = fresh.map((u) => `${u.icon} ${language === 'de' ? u.nameDe : u.name}`).join(', ');
+    const hints = fresh.map((u) => (language === 'de' ? u.hintDe : u.hint)).join(' ');
+    const timer = window.setTimeout(() => triggerNotificationDev1(`${t.unlockNew}: ${names} - ${hints}`, 6500), 1200);
+    return () => window.clearTimeout(timer);
+  }, [dev1Pet.level]);
+
+  // --- Random events (solo + co-op) ---------------------------------------
+  const describeEffects = (fx: EffectSet) =>
+    (
+      [
+        ['happiness', '❤️'],
+        ['energy', '⚡'],
+        ['hunger', '🍖'],
+        ['hygiene', '🫧'],
+        ['mana', '✨'],
+        ['coins', '🪙'],
+        ['xp', 'XP'],
+      ] as [keyof EffectSet, string][]
+    )
+      .filter(([k]) => fx[k])
+      .map(([k, icon]) => `${(fx[k] as number) > 0 ? '+' : ''}${fx[k]}${icon}`)
+      .join(' ');
+
+  const applyRandomEvent = (event: GameEventDef) => {
+    const fx = event.effects;
+    const applyTo = (pet: PetState): PetState => ({
+      ...pet,
+      stats: applyEventStats(pet.stats, fx),
+      coins: pet.coins + (fx.coins || 0),
+      lastEventAt: Date.now(),
+    });
+    setDev1Pet(applyTo);
+    if (fx.xp) addXPDev1(fx.xp);
+    if (event.coop) setDev2Pet(applyTo);
+
+    const text = `${event.icon} ${language === 'de' ? event.textDe : event.text} ${describeEffects(fx)}`;
+    cydAudio.treatReceive();
+    triggerNotificationDev1(text, 5000);
+    if (event.coop) triggerNotificationDev2(text, 5000);
+  };
+  const applyRandomEventRef = useRef(applyRandomEvent);
+  applyRandomEventRef.current = applyRandomEvent;
+
+  useEffect(() => {
+    const cfg = getProgression().events;
+    const timer = window.setInterval(() => {
+      const me = dev1Ref.current;
+      if (me.setupDone === false || me.phase === 'Egg') return;
+      if (me.lastEventAt && Date.now() - me.lastEventAt < cfg.cooldownSeconds * 1000) return;
+      const event = rollRandomEvent({ level: me.level, partnerLevel: dev2Ref.current.level });
+      if (event) applyRandomEventRef.current(event);
+    }, cfg.checkIntervalSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // --- Co-op quest ----------------------------------------------------------
+  /** Counts an action for one partner towards the running quest and pays out when both are done. */
+  const recordCoop = (device: 'DEV1' | 'DEV2', action: CoopActionType) => {
+    const cur = coopQuestRef.current;
+    if (!cur || cur.status !== 'active') return;
+    const { quest, completed } = recordCoopProgress(cur, device, action);
+    coopQuestRef.current = quest;
+    setCoopQuest(quest);
+
+    if (completed) {
+      const rewards = getCoopQuestDef(quest.questId)?.rewards || {};
+      const msg = fillTemplate(t.questDone, { coins: rewards.coins || 0, xp: rewards.xp || 0 });
+      const pay = (pet: PetState): PetState => ({
+        ...pet,
+        coins: pet.coins + (rewards.coins || 0),
+        stats: { ...pet.stats, mana: Math.min(100, pet.stats.mana + (rewards.mana || 0)) },
+      });
+      setDev1Pet(pay);
+      setDev2Pet(pay);
+      if (rewards.xp) addXPDev1(rewards.xp);
+      cydAudio.levelUp();
+      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+      triggerNotificationDev1(msg, 5000);
+      triggerNotificationDev2(msg, 5000);
+      setLedDev1('gold');
+      setLedDev2('gold');
+      setTimeout(() => {
+        setLedDev1('green');
+        setLedDev2('green');
+      }, 3000);
+    } else if (quest.progress[device] >= quest.targetPerPlayer && cur.progress[device] < quest.targetPerPlayer) {
+      (device === 'DEV1' ? triggerNotificationDev1 : triggerNotificationDev2)(t.questYourPartDone, 4500);
     }
   };
+
+  /** QUEST button: shows progress of a running quest, otherwise starts a new shared one. */
+  const handleQuestButton = (device: 'DEV1' | 'DEV2') => {
+    const notify = device === 'DEV1' ? triggerNotificationDev1 : triggerNotificationDev2;
+    const other = device === 'DEV1' ? 'DEV2' : 'DEV1';
+    const cur = coopQuestRef.current ? expireCoopQuest(coopQuestRef.current) : null;
+
+    if (cur && cur.status === 'active') {
+      cydAudio.click();
+      notify(
+        fillTemplate(t.questProgress, { me: cur.progress[device], other: cur.progress[other], n: cur.targetPerPlayer }),
+        4000
+      );
+      return;
+    }
+
+    const available = getAvailableCoopQuests(dev1Ref.current.level, dev2Ref.current.level);
+    if (available.length === 0) {
+      cydAudio.warning();
+      notify(t.questNoneAvailable);
+      return;
+    }
+    const pool = available.filter((q) => q.id !== cur?.questId);
+    const choices = pool.length > 0 ? pool : available;
+    const def = choices[Math.floor(Math.random() * choices.length)];
+    const quest = startCoopQuest(def);
+    coopQuestRef.current = quest;
+    setCoopQuest(quest);
+
+    cydAudio.chatPing();
+    setActivePacket({ from: device, type: 'QUEST', label: '⚔️ CO-OP QUEST' });
+    setTimeout(() => setActivePacket(null), 800);
+    const text = `${fillTemplate(t.questStarted, { name: language === 'de' ? def.nameDe : def.name })} - ${
+      language === 'de' ? def.descriptionDe : def.description
+    }`;
+    triggerNotificationDev1(text, 5000);
+    triggerNotificationDev2(text, 5000);
+  };
+
+  // Quests that run out of time expire for both partners
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const cur = coopQuestRef.current;
+      if (!cur || cur.status !== 'active') return;
+      const next = expireCoopQuest(cur);
+      if (next.status === 'expired') {
+        coopQuestRef.current = next;
+        setCoopQuest(next);
+        triggerNotificationDev1(t.questExpired, 4500);
+        triggerNotificationDev2(t.questExpired, 4500);
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [language]);
 
   // =========================================================================
   // ACTIONS DISPATCHER FOR DEVICE 1 (YOU)
@@ -606,10 +846,37 @@ export default function App() {
         const firstFood = dev1Pet.inventory.find((i) => i.type === 'food' && i.quantity > 0);
         if (firstFood) {
           handleFeedWithItem('dev1', firstFood.id);
+        } else if (getProgression().basicFood) {
+          handleDev1Action('feed_basic');
         } else {
           cydAudio.warning();
           triggerNotificationDev1(t.emptyFoodMsg);
         }
+        break;
+      }
+
+      // Free fallback meal (rules.json progression.basic_food): a pet never starves while the shop is locked
+      case 'feed_basic': {
+        const basic = getProgression().basicFood;
+        if (!basic) break;
+        if (dev1Pet.stats.hunger >= basic.maxHungerToEat) {
+          cydAudio.click();
+          triggerNotificationDev1(t.notHungry);
+          break;
+        }
+        cydAudio.munch();
+        setDev1Pet((prev) => ({
+          ...prev,
+          stats: { ...prev.stats, hunger: Math.min(100, prev.stats.hunger + basic.hungerGain) },
+          lastFedAt: Date.now(),
+        }));
+        triggerNotificationDev1(
+          fillTemplate(t.basicFoodEaten, { name: language === 'de' ? basic.nameDe : basic.name, gain: basic.hungerGain })
+        );
+        if (basic.xp) addXPDev1(basic.xp);
+        recordMissionAction('feed', 1);
+        markFeatureUsedDev1('feed');
+        recordCoop('DEV1', 'feed');
         break;
       }
 
@@ -626,6 +893,8 @@ export default function App() {
         triggerNotificationDev1(t.notifPlayed);
         addXPDev1(20);
         recordMissionAction('play', 1);
+        markFeatureUsedDev1('play');
+        recordCoop('DEV1', 'play');
         break;
       }
 
@@ -642,6 +911,8 @@ export default function App() {
         triggerNotificationDev1(t.notifBath);
         addXPDev1(10);
         recordMissionAction('bath', 1);
+        markFeatureUsedDev1('bath');
+        recordCoop('DEV1', 'bath');
         break;
       }
 
@@ -679,6 +950,7 @@ export default function App() {
           },
         }));
         triggerNotificationDev1(t.notifCuddled);
+        markFeatureUsedDev1('pet');
         break;
       }
 
@@ -690,6 +962,7 @@ export default function App() {
       case 'open_stats':
         setRpgInitialTab('stats');
         setActiveModal('rpg');
+        markFeatureUsedDev1('daily_bonus');
         break;
 
       case 'cloud_save': {
@@ -709,6 +982,8 @@ export default function App() {
         setActivePacket({ from: 'DEV1', type: 'TREAT', label: '🍖 TREAT' });
         triggerNotificationDev1(t.notifTreatSent);
         recordMissionAction('send_treat', 1);
+        markFeatureUsedDev1('treat');
+        recordCoop('DEV1', 'send_treat');
 
         setTimeout(() => {
           cydAudio.treatReceive();
@@ -849,24 +1124,8 @@ export default function App() {
       }
 
       case 'start_quest': {
-        cydAudio.click();
-        setActivePacket({ from: 'DEV1', type: 'QUEST', label: '⚔️ CO-OP QUEST' });
-        triggerNotificationDev1(language === 'de' ? 'Koop-Erkundungsquest gestartet! ⚔️' : 'Launched Co-op Scout Quest! ⚔️');
-
-        setTimeout(() => {
-          setActivePacket(null);
-          triggerNotificationDev2(t.notifQuestComplete);
-          setDev1Pet((prev) => ({
-            ...prev,
-            coins: prev.coins + 40,
-            jobsCompletedCount: prev.jobsCompletedCount + 1,
-          }));
-          setDev2Pet((prev) => ({
-            ...prev,
-            coins: prev.coins + 40,
-          }));
-          addXPDev1(50);
-        }, 800);
+        handleQuestButton('DEV1');
+        markFeatureUsedDev1('coop_quest');
         break;
       }
 
@@ -911,6 +1170,7 @@ export default function App() {
         cydAudio.treatSend();
         setActivePacket({ from: 'DEV2', type: 'TREAT', label: '🍖 TREAT' });
         triggerNotificationDev2('Sending treat to CYD #1...');
+        recordCoop('DEV2', 'send_treat');
 
         setTimeout(() => {
           cydAudio.treatReceive();
@@ -932,6 +1192,7 @@ export default function App() {
 
       case 'open_chat': {
         cydAudio.chatPing();
+        recordCoop('DEV2', 'chat');
         setChatBalloonDev2('Hi! CYD looking good! ✨');
         setTimeout(() => setChatBalloonDev2(null), 5000);
         break;
@@ -955,6 +1216,57 @@ export default function App() {
       case 'open_trade':
         setTradePerspective('DEV2');
         setActiveModal('trade');
+        break;
+
+      case 'feed_basic': {
+        const basic = getProgression().basicFood;
+        if (!basic) break;
+        if (dev2Pet.stats.hunger >= basic.maxHungerToEat) {
+          cydAudio.click();
+          triggerNotificationDev2(t.notHungry);
+          break;
+        }
+        cydAudio.munch();
+        setDev2Pet((prev) => ({
+          ...prev,
+          stats: { ...prev.stats, hunger: Math.min(100, prev.stats.hunger + basic.hungerGain) },
+          lastFedAt: Date.now(),
+        }));
+        triggerNotificationDev2(
+          fillTemplate(t.basicFoodEaten, { name: language === 'de' ? basic.nameDe : basic.name, gain: basic.hungerGain })
+        );
+        recordCoop('DEV2', 'feed');
+        break;
+      }
+
+      case 'play': {
+        cydAudio.play();
+        setDev2Pet((prev) => ({
+          ...prev,
+          stats: {
+            ...prev.stats,
+            happiness: Math.min(100, prev.stats.happiness + 20),
+            energy: Math.max(0, prev.stats.energy - 10),
+          },
+        }));
+        triggerNotificationDev2(t.notifPlayed);
+        recordCoop('DEV2', 'play');
+        break;
+      }
+
+      case 'bath': {
+        cydAudio.clean();
+        setDev2Pet((prev) => ({
+          ...prev,
+          stats: { ...prev.stats, hygiene: 100, happiness: Math.min(100, prev.stats.happiness + 10) },
+        }));
+        triggerNotificationDev2(t.notifBath);
+        recordCoop('DEV2', 'bath');
+        break;
+      }
+
+      case 'start_quest':
+        handleQuestButton('DEV2');
         break;
 
       default:
@@ -1109,6 +1421,7 @@ export default function App() {
 
   // Recipe Cooking Handler
   const handleCookRecipe = (recipe: Recipe) => {
+    markFeatureUsedDev1('cook');
     setDev1Pet((prev) => {
       // Deduct ingredients
       const updatedInv = prev.inventory
@@ -1148,6 +1461,7 @@ export default function App() {
 
   // Job Start Handler
   const handleStartJob = (job: Job) => {
+    markFeatureUsedDev1('jobs');
     setDev1Pet((prev) => {
       if (prev.activeJob) return prev;
       return {
@@ -1170,6 +1484,7 @@ export default function App() {
 
   // Magic Spell Handler (Integrates target === 'both' Dual Astral Harmony with 10s Co-op Window)
   const handleCastSpell = (spell: MagicSpell) => {
+    markFeatureUsedDev1('magic');
     if (spell.target === 'both') {
       handleCoopCast('DEV1', spell.manaCost);
       return;
@@ -1542,6 +1857,8 @@ export default function App() {
 
   // Chat Send Handler
   const handleSendMessage = (message: string) => {
+    markFeatureUsedDev1('chat');
+    recordCoop('DEV1', 'chat');
     setActivePacket({ from: 'DEV1', type: 'CHAT', label: '💬 CHAT' });
     triggerNotificationDev1('Transmitting chat packet...');
     setChatBalloonDev1(message);
@@ -1590,6 +1907,7 @@ export default function App() {
   const handleApplyRules = (newConfigText: string): boolean => {
     const success = engineRef.current.loadConfigText(newConfigText);
     if (success) {
+      setProgressionRules(newConfigText);
       try {
         const parsed = engineRef.current.getRules().recipes;
         if (parsed && parsed.length > 0) {
@@ -1751,6 +2069,8 @@ export default function App() {
             ledColorDev2={ledDev2}
             onDev1Action={handleDev1Action}
             onDev2Action={handleDev2Action}
+            onDev1Setup={handleSetupComplete}
+            coopQuest={coopQuest}
             onDev1FeedItem={(itemId) => handleFeedWithItem('dev1', itemId)}
             onDev2FeedItem={(itemId) => handleFeedWithItem('dev2', itemId)}
             onOpenShop={() => {

@@ -10,6 +10,7 @@
    - [Professions, Cooking & Magic](#1-leveling--xp-scaling-formula)
    - [Daily Missions & Login Streak System](#6-daily-missions--login-streak-system)
    - [Shop & Marketplace System](#7-shop--marketplace-system-bazar)
+   - [Progression, Events & Co-op Quests](#progression-events--co-op-quests-rulesjson-v120)
 3. [Game Rules Engine (`rules.json`)](#game-rules-engine-rulesjson)
 4. [Technical Architecture & Network Protocols](#technical-architecture--network-protocols)
 5. [Server Specifications](#server-specifications)
@@ -91,15 +92,13 @@ To provide quick early milestones and sustained multi-week progression:
 
 $$\text{RequiredXP}(\text{Level}) = 100 \times (\text{Level} - 1)^{1.8} + 50 \times (\text{Level} - 1)$$
 
-* **Level 1 $\rightarrow$ 2:** 100 XP (~Day 1: 2 meals + 1 mini-game + 1 friend treat)
-* **Level 5 (Youth):** ~750 XP (unlocks Tier 2 recipes, starter spells)
-* **Level 8 (Adult):** ~1,680 XP (unlocks Adult evolution, full profession tree)
-* **Level 20 (Senior):** ~7,800 XP (unlocks Master Crafting and Grand Co-op Magic)
+* **Early levels (1–10) use a fixed, faster curve** from `rules.json` → `progression.xp_curve.early_levels`: 60, 90, 130, 180, 250, 340, 450, 600, 780, 1000 XP per level. From level 11 on the formula above applies. This keeps the first minutes rewarding while new mechanics are introduced one by one (see *Progression, Events & Co-op Quests*).
+* **Level 8 (Adult):** unlocks Adult evolution; **Level 20 (Senior):** Master Crafting and Grand Co-op Magic (unchanged lifecycle gates).
 
 ### 2. Professions & Jobs
 Pets can work jobs to earn currency ($ / Coins), raw ingredients, and XP:
-- **Forager:** Gathers herbs, wood, and mushrooms (Energy Cost: 20, Duration: 60s).
-- **Miner:** Mines sunstones, iron, and crystals (Energy Cost: 35, Duration: 180s).
+- **Forager (Lv4+):** Gathers herbs, wood, and mushrooms (Energy Cost: 15, Duration: 60s).
+- **Miner (Lv6+):** Mines sunstones, iron, and crystals (Energy Cost: 30, Duration: 180s).
 - **Pearl Diver:** Dives for freshwater pearls and sea glass (Energy Cost: 30, Duration: 120s).
 
 ### 3. Cooking & Recipe Synthesis
@@ -110,10 +109,10 @@ Combining raw materials creates cooked meals with stat gains and temporary buffs
 - **Celestial Ambrosia:** 1x Sunstone, 1x Pearl, 2x Mushrooms $\rightarrow$ +100 Food, +50 HP, +50 Energy, +50 Mana, +120 XP.
 
 ### 4. Magic & Spellcraft System
-- **Purify (Solo):** Instantly cleans waste and cures sickness (Cost: 15 MP, Level 2+).
-- **Snooze Charm (Solo):** Restores energy 2x faster during sleep (Cost: 20 MP, Level 3+).
-- **Friend Blessing (Co-op via WebSocket):** Sends healing wave to friend (+35 HP, +25 Happy, Cost: 30 MP, Level 3+).
-- **Dual Astral Harmony (Dual-Cast):** Both devices press MGC within 10 seconds $\rightarrow$ Synchronized screen-filling aurora, +100 XP, rare accessory gift.
+- **Purify (Solo):** Instantly cleans waste and cures sickness (Cost: 15 MP, Level 6+).
+- **Snooze Charm (Solo):** Restores energy 2x faster during sleep (Cost: 20 MP, Level 7+).
+- **Friend Blessing (Co-op via WebSocket):** Sends healing wave to friend (+35 HP, +25 Happy, Cost: 30 MP, Level 6+).
+- **Dual Astral Harmony (Dual-Cast, Level 10+):** Both devices press MGC within 10 seconds $\rightarrow$ Synchronized screen-filling aurora, +100 XP, rare accessory gift.
 
 ### 5. Server-Mediated Trading Protocol
 1. **Initiation:** Player selects item to trade and selects requested item from friend catalog.
@@ -150,37 +149,37 @@ Physical goods stored in the pet's backpack (`inventory`). Equippable accessorie
 
 | Item ID | Name (EN) | Name (DE) | Category | Cost ($) | Min. Level | Icon | Effects & Gameplay Benefits |
 |---|---|---|---|---|---|---|---|
-| `item_apple` | Fresh Apple | Frischer Apfel | Food | 5 | 1 | 🍎 | +15 Food, +5 Happiness. Basic snack. |
-| `item_herb` | Meadow Herb Bundle | Wiesenkräuter-Bündel | Material | 8 | 1 | 🌿 | Basic synthesis herb for cooking & salves. |
-| `item_salve` | Healing Salve | Wohltuende Heilsalbe | Potion | 25 | 2 | 🧴 | +40 Health (HP), immediately cures sickness/poison. |
-| `item_energy_elixir` | Energy Tonic | Vitalitäts-Tonikum | Potion | 35 | 3 | 🧪 | +60 Energy, +15 Mana. Instantly cancels exhaustion. |
-| `item_sunstone` | Sun Salt Crystals | Sonnensalz-Kristalle | Material | 45 | 3 | 🧂 | Desert mineral ingredient for high-tier cooking. |
-| `item_blossom_crown` | Blossom Crown | Blütenkrone | Accessory (Head) | 75 | 2 | 👑 | +10 Happiness, +5% bonus XP on all activities. |
-| `item_wizard_cowl` | Starry Wizard Cowl | Sternen-Zauberkappe | Accessory (Head) | 110 | 4 | 🧙 | +15 Max Mana, -10% spell mana cost. |
-| `item_tophat` | Fancy Top Hat | Vornehmer Zylinder | Accessory (Head) | 140 | 5 | 🎩 | +15 Happiness, +15% Coin payout on jobs. |
-| `item_evo_prism` | Astral Evolution Prism | Astrales Evolutionsprisma | Evolution | 250 | 8 | 🔮 | Radiant catalyst allowing voluntary early evolution into Adult/Elder forms with gleaming aura. |
+| `item_apple` | Fresh Apple | Frischer Apfel | Food | 5 | 5 | 🍎 | +15 Food, +5 Happiness. Basic snack. |
+| `item_herb` | Meadow Herb Bundle | Wiesenkräuter-Bündel | Material | 8 | 5 | 🌿 | Basic synthesis herb for cooking & salves. |
+| `item_salve` | Healing Salve | Wohltuende Heilsalbe | Potion | 25 | 5 | 🧴 | +40 Health (HP), immediately cures sickness/poison. |
+| `item_energy_elixir` | Energy Tonic | Vitalitäts-Tonikum | Potion | 35 | 6 | 🧪 | +60 Energy, +15 Mana. Instantly cancels exhaustion. |
+| `item_sunstone` | Sun Salt Crystals | Sonnensalz-Kristalle | Material | 45 | 6 | 🧂 | Desert mineral ingredient for high-tier cooking. |
+| `item_blossom_crown` | Blossom Crown | Blütenkrone | Accessory (Head) | 75 | 6 | 👑 | +10 Happiness, +5% bonus XP on all activities. |
+| `item_wizard_cowl` | Starry Wizard Cowl | Sternen-Zauberkappe | Accessory (Head) | 110 | 7 | 🧙 | +15 Max Mana, -10% spell mana cost. |
+| `item_tophat` | Fancy Top Hat | Vornehmer Zylinder | Accessory (Head) | 140 | 8 | 🎩 | +15 Happiness, +15% Coin payout on jobs. |
+| `item_evo_prism` | Astral Evolution Prism | Astrales Evolutionsprisma | Evolution | 250 | 10 | 🔮 | Radiant catalyst allowing voluntary early evolution into Adult/Elder forms with gleaming aura. |
 
 #### 7.2 Purchasable Recipes & Cooking Blueprints
 Buying a recipe permanently unlocks it in the pet's cookbook, permitting the pet to cook the dish anytime the required raw materials are collected:
 
 | Recipe ID | Name (EN) | Name (DE) | Blueprint Cost ($) | Min. Level | Icon | Required Ingredients | Dish Effects & Buffs |
 |---|---|---|---|---|---|---|---|
-| `rcp_salad` | Meadow Herb Salad | Wiesenkräuter-Salat | 15 | 1 | 🥗 | 2x `mat_herb` | +25 Food, +10 Energy, +20 XP |
-| `rcp_jerky` | Sun-Dried Jerky | Wüsten-Dörrfleisch | 35 | 2 | 🥩 | 2x `mat_meat`, 1x `mat_sunstone` | +45 Food, +20 Energy, +15 Happiness, +60 XP |
-| `rcp_berry_pie` | Forest Berry Tart | Waldbeeren-Tarte | 65 | 3 | 🥧 | 1x `mat_herb`, 1x `mat_mushroom` | +35 Food, +25 Happiness, +15 Health, +80 XP |
-| `rcp_stew` | Hearty River Stew | Herzhafter Flusseintopf | 110 | 4 | 🍲 | 2x `mat_mushroom`, 1x `mat_pearl` | +70 Food, +30 Health, +15 Mana, +110 XP |
-| `rcp_ambrosia` | Celestial Ambrosia | Himmlische Ambrosia | 240 | 6 | ✨ | 1x `mat_sunstone`, 1x `mat_pearl`, 2x `mat_mushroom`, 2x `mat_herb` | +100 Food, +50 HP, +50 Energy, +50 Mana, +250 XP |
+| `rcp_salad` | Meadow Herb Salad | Wiesenkräuter-Salat | 15 | 5 | 🥗 | 2x `mat_herb` | +25 Food, +10 Energy, +20 XP |
+| `rcp_jerky` | Sun-Dried Jerky | Wüsten-Dörrfleisch | 35 | 5 | 🥩 | 2x `mat_meat`, 1x `mat_sunstone` | +45 Food, +20 Energy, +15 Happiness, +60 XP |
+| `rcp_berry_pie` | Forest Berry Tart | Waldbeeren-Tarte | 65 | 6 | 🥧 | 1x `mat_herb`, 1x `mat_mushroom` | +35 Food, +25 Happiness, +15 Health, +80 XP |
+| `rcp_stew` | Hearty River Stew | Herzhafter Flusseintopf | 110 | 7 | 🍲 | 2x `mat_mushroom`, 1x `mat_pearl` | +70 Food, +30 Health, +15 Mana, +110 XP |
+| `rcp_ambrosia` | Celestial Ambrosia | Himmlische Ambrosia | 240 | 9 | ✨ | 1x `mat_sunstone`, 1x `mat_pearl`, 2x `mat_mushroom`, 2x `mat_herb` | +100 Food, +50 HP, +50 Energy, +50 Mana, +250 XP |
 
 #### 7.3 Purchasable Magic Spells & Grimoires
 Spell tomes inscribe ancient incantations into the pet's active spellbook once the level requirement is satisfied:
 
 | Spell ID | Name (EN) | Name (DE) | Tome Cost ($) | Min. Level | Mana Cost | Target | Icon | Spell Effects & Network Action |
 |---|---|---|---|---|---|---|---|---|
-| `spl_cleanse` | Purify | Läuterung | 40 | 2 | 15 MP | Self | 🫧 | Instantly clears pet droppings, cleanses sickness, +20 XP. |
-| `spl_heal` | Vitality Aura | Vitalitäts-Aura | 70 | 2 | 20 MP | Self | 💖 | Restores +25 Health (HP), +10 Happiness, +35 XP. |
-| `spl_friend_blessing` | Friend Blessing | Freundes-Segen | 95 | 3 | 30 MP | Friend (Socket) | ✨ | Beams healing wave to partner device (+35 HP, +25 Happiness, +45 XP). |
-| `spl_treat_burst` | Astral Feast | Astral-Festmahl | 130 | 4 | 25 MP | Self | 🍓 | Conjures ethereal mana fruit restoring +35 Food & +15 Energy. |
-| `spl_astral_harmony` | Dual Astral Harmony | Astrale Harmonie | 260 | 6 | 45 MP | Both (Dual-Cast) | 🌟 | Screen-filling synchronized aurora on both CYD units (+50 HP, +40 Happy, +100 XP). |
+| `spl_cleanse` | Purify | Läuterung | 40 | 6 | 15 MP | Self | 🫧 | Instantly clears pet droppings, cleanses sickness, +20 XP. |
+| `spl_heal` | Vitality Aura | Vitalitäts-Aura | 70 | 6 | 20 MP | Self | 💖 | Restores +25 Health (HP), +10 Happiness, +35 XP. |
+| `spl_friend_blessing` | Friend Blessing | Freundes-Segen | 95 | 6 | 30 MP | Friend (Socket) | ✨ | Beams healing wave to partner device (+35 HP, +25 Happiness, +45 XP). |
+| `spl_treat_burst` | Astral Feast | Astral-Festmahl | 130 | 7 | 25 MP | Self | 🍓 | Conjures ethereal mana fruit restoring +35 Food & +15 Energy. |
+| `spl_astral_harmony` | Dual Astral Harmony | Astrale Harmonie | 260 | 10 | 45 MP | Both (Dual-Cast) | 🌟 | Screen-filling synchronized aurora on both CYD units (+50 HP, +40 Happy, +100 XP). |
 
 #### 7.4 Shop Transaction & Validation Logic
 1. **Level Check:** The shop validates that $\text{Pet.Level} \ge \text{ShopItem.MinLevel}$. Lower-level items remain locked with a lock badge (`🔒 Lv.X required`).
@@ -190,6 +189,99 @@ Spell tomes inscribe ancient incantations into the pet's active spellbook once t
    - **Recipes:** Deducts coins, flags recipe as `unlocked: true` in pet state.
    - **Spells:** Deducts coins, registers spell ID into `Pet.knownSpells`.
 4. **State Persistence & Relay:** Emits transaction confirmation to local storage/NVS flash and syncs wallet changes to PHP SQLite server.
+
+## Progression, Events & Co-op Quests (`rules.json` v1.2.0)
+
+**Design goal:** start with very few mechanics so the player always knows what is possible right now, then unlock one new thing every one or two levels. Variety comes from random events, cooperation from shared quests that only finish when *both* partners contribute.
+
+All numbers below live in `rules.json` (`progression`, `events`, `coop_quests`) and can be tuned over the air without a firmware flash. Rules files without these sections stay fully playable (nothing locked, no events/quests).
+
+### 1. Unlock Ladder (`progression.unlocks`)
+
+| Level | Unlocks | What the player learns |
+|---|---|---|
+| 1 | Feed · Pet (tap the pet) · Chat | Keep the pet fed, say hi to the partner |
+| 2 | Bath · Daily bonus & missions (STATS) | Hygiene, coins and the daily routine |
+| 3 | Play · Send treat | Mini-play for XP, feeding the partner's pet |
+| 4 | Jobs · Backpack | Working for coins/materials, inventory |
+| 5 | Cooking · Shop | Crafting meals, spending coins |
+| 6 | Magic · Co-op quest | Spells, first shared goal |
+| 8 | Trading · Co-op events | Item swaps, events that hit both pets |
+| 10 | Dual spell (MGC+) · Evolution | Synchronous dual-cast, evolution prism |
+
+Item, recipe, job and spell `min_level` values in `rules.json` and the shop tables above follow this ladder (e.g. jobs Lv4–8, recipes Lv5–9, spells Lv6–10, shop goods Lv5–8). The PHP `shop.php` enforces the same levels server-side.
+
+### 2. First Start Wizard
+On first boot (`setup_done = false`) the display shows a three-step wizard instead of the game screen:
+1. **Name** – on-screen QWERTY/QWERTZ keyboard (max. 10 letters, touch only).
+2. **Biome** – four large tiles (Grassland, Forest, Water, Desert) with one-line perk.
+3. **Egg intro** – short instruction ("tap the egg to keep it warm"), then the game starts.
+
+Legacy saves without the flag count as already set up.
+
+### 3. Progressive UI (320×240)
+- The two touch columns keep **fixed slots**; a slot stays empty until its feature is unlocked, so button positions never shift.
+- Only the **next** unlock is shown as a dim dashed ghost slot with a lock icon and its level (`🔒 Lv.2`).
+- A thin **hint strip** at the bottom of the arena shows `Next Lv.N: <icons + names>`; while a co-op quest runs it shows quest progress instead (`Spa day · You 1/1 · Partner 0/1 · 19:59`).
+- Bottom HUD only shows what matters yet: ❤️ mood always, 🪙 coins from Lv2, ⚡ energy from Lv4, ✨ mana from Lv6.
+- The STATS window only lists tabs of unlocked features.
+- **Level-up toast:** `NEW: <icon name> – <hint>` for every feature that just unlocked (6.5 s).
+
+### 4. Learning Aids & Safety Net
+- **First-use bonus:** the first time each feature is used the pet earns `first_use_bonus_xp` (10 XP) once (`seen_features` in the save).
+- **Basic food:** until the shop opens (Lv5) the pet could run out of food, so `progression.basic_food` ("Pet Porridge", +15 hunger, +5 XP, unlimited) is always available in the feed menu. It is only eaten while hunger is below `max_hunger_to_eat` (90) – no XP farming.
+
+### 5. Random Events (`events`)
+Checked every `check_interval_seconds` (45 s) with `chance_percent` (30 %), at most one per `cooldown_seconds` (120 s), from level `enabled_from_level` (2). Eggs are excluded. Events are picked by `weight` among those the pet qualifies for.
+
+| Event | From | Scope | Effect |
+|---|---|---|---|
+| 🦋 Butterfly | Lv2 | Solo | +8 happiness |
+| ☀️ Sunny nap | Lv2 | Solo | +10 energy |
+| 💦 Puddle splash | Lv3 | Solo | +10 happiness, −15 hygiene |
+| 🪙 Shiny coins | Lv3 | Solo | +15 coins |
+| 🌈 Rainbow | Lv4 | Solo | +12 happiness, +10 mana |
+| 🍀 Lucky clover | Lv4 | Solo | +25 XP |
+| 💎 Buried treasure | Lv6 | Solo | +30 coins, +20 XP |
+| 🧺 Picnic weather | Lv8 | **Both** | +15 happiness, +10 hunger |
+| 🌠 Shooting star | Lv8 | **Both** | +20 mana, +30 XP |
+| 🎉 Village festival | Lv8 | **Both** | +40 coins, +40 XP |
+
+Co-op events require the `coop_events` unlock and **both** pets to reach the event level.
+
+### 6. Co-op Quests (`coop_quests`)
+- Available from Lv6 to the pair when the **lower** of both pets' levels meets the quest's `min_level`.
+- Tapping QUEST starts a random quest (not the same as the last one if avoidable) for both devices; tapping again while it runs shows progress.
+- A quest has a goal `{ action_type, target_per_player }` (action types: `feed`, `play`, `bath`, `send_treat`, `chat`) and a shared time limit (`time_limit_minutes`, 20).
+- Each partner's progress is **capped at the target**, so one player cannot carry the quest. When *both* reached the target, both receive the rewards (coins, XP, optionally mana). On timeout the quest expires without reward.
+
+| Quest | From | Goal (each partner) | Reward (both) |
+|---|---|---|---|
+| 🧺 Picnic prep | Lv6 | feed ×2 | 50 🪙, 60 XP, 10 mana |
+| 🎾 Playdate | Lv6 | play ×2 | 55 🪙, 70 XP |
+| 🫧 Spa day | Lv6 | bath ×1 | 40 🪙, 50 XP |
+| 🍩 Gift swap | Lv7 | send treat ×1 | 60 🪙, 80 XP, 15 mana |
+| 💬 Chatterbox | Lv7 | chat ×3 | 45 🪙, 60 XP |
+
+**Proposed WebSocket messages** (not yet implemented in firmware/server – the simulator keeps the quest state locally):
+```json
+{ "type": "COOP_QUEST_START",    "from_device": "CYD_DEV1", "to_device": "CYD_DEV2", "payload": { "quest_id": "cq_picnic", "started_at": 1731055200, "expires_at": 1731056400 } }
+{ "type": "COOP_QUEST_PROGRESS", "from_device": "CYD_DEV2", "to_device": "CYD_DEV1", "payload": { "quest_id": "cq_picnic", "device": "CYD_DEV2", "progress": 1 } }
+{ "type": "COOP_QUEST_DONE",     "from_device": "CYD_DEV1", "to_device": "CYD_DEV2", "payload": { "quest_id": "cq_picnic" } }
+{ "type": "EVENT_COOP",          "from_device": "CYD_DEV1", "to_device": "CYD_DEV2", "payload": { "event_id": "evt_coop_picnic" } }
+```
+
+### 7. Implementation Status & Open Work
+| Part | Status |
+|---|---|
+| `rules.json` v1.2.0 (all four copies, OTA manifest) | done |
+| Web simulator (`src/engine/progression.ts`, setup wizard, progressive UI, events, quests) | done |
+| PHP `shop.php` level enforcement | works via the new `min_level` values |
+| C++ `TamagotchiCoreEngine.h` (unlock checks, event roll, quest state, first-use bonus, early XP curve, basic food) | **open** – must mirror `progression.ts` 1:1 |
+| LVGL UI (setup wizard with on-screen keyboard, fixed slots, hint strip) | **open** |
+| WebSocket quest/event messages + server relay | **open** |
+
+**Size budget:** the firmware downloads `rules.json` into a 36 864-byte buffer (`cyd_net.cpp`). The file is now about 34 KB (was 24 KB), so only ~8 % headroom is left. Before adding more content, raise the buffer or serve a minified file (≈ 24 KB).
 
 ---
 
@@ -480,6 +572,9 @@ A central architectural pillar of PetDuet is that **both pets are visible simult
 5. **Right Touch Column (Width: 36px, X: 284..320):**
    - 5 vertically stacked touch buttons (44px height each): `TREAT`, `CHAT`, `MGC+`, `QUEST`, `TRADE`.
 
+#### Progressive Buttons & First Start
+The button columns above show the **full** layout. In play, only unlocked buttons are visible (fixed slots, next unlock as ghost slot, hint strip at the bottom) and a new device starts with the name/biome wizard. Details: *Progression, Events & Co-op Quests* → sections 2 and 3.
+
 ---
 
 ## Over-the-Air (OTA) A/B Firmware & Dynamic Rules System
@@ -671,4 +766,4 @@ During binary OTA flashing, the 2.8" LCD displays a dedicated update screen to i
    - Server distributes version manifests, binaries, and rule files via `https://familie-riegel.de/petduet/api/ota/check`.
 
 ---
-*Updated on 2026-11-08 with complete Over-The-Air (OTA) A/B Firmware & Dynamic Rules System specifications.*
+*Updated on 2026-12-18 with Progression, Events & Co-op Quests (rules.json v1.2.0); previously 2026-11-08 Over-The-Air (OTA) A/B Firmware & Dynamic Rules System.*

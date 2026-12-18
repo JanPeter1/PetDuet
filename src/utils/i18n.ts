@@ -223,6 +223,37 @@ export const translations = {
     labelStartupBiome: '6. Startup Biome:',
     labelServerUrl: '7. PHP Server Base URL:',
     btnSaveReboot: 'Save to NVS Flash & Reboot CYD 🚀',
+
+    // First-start wizard (name + biome)
+    setupNameTitle: 'Name your pet',
+    setupBiomeTitle: 'Choose a home',
+    setupEggTitle: 'Your egg is ready!',
+    setupEggText: 'Tap the egg to keep it warm. When it hatches, feed it with FEED.',
+    setupNext: 'NEXT',
+    setupBack: 'BACK',
+    setupStart: "LET'S GO",
+    setupDelete: 'DEL',
+    setupNameHint: 'Up to 10 letters',
+    biomePerkDesert: '+25% mining',
+    biomePerkGrassland: 'Eggs hatch faster',
+    biomePerkWater: '+20 max mana',
+    biomePerkForest: '+15% recipe XP',
+
+    // Progression, hints & first-use bonus
+    unlockNew: 'NEW',
+    unlockNextPrefix: 'Next',
+    firstUseBonus: 'First time! +{xp} XP',
+    basicFoodEaten: '{name} eaten! +{gain} FD',
+    notHungry: 'Not hungry right now.',
+
+    // Random events & co-op quests
+    questStarted: 'Co-op quest: {name}',
+    questNoneAvailable: 'No co-op quest available yet.',
+    questProgress: 'You {me}/{n} · Partner {other}/{n}',
+    questYourPartDone: 'Your part is done! Waiting for partner...',
+    questDone: 'Quest complete! +{coins} coins, +{xp} XP',
+    questExpired: 'Quest expired. Start a new one!',
+    questBadge: 'QUEST',
   },
 
   de: {
@@ -435,5 +466,36 @@ export const translations = {
     labelStartupBiome: '6. Start-Biom:',
     labelServerUrl: '7. PHP-Server Basis-URL:',
     btnSaveReboot: 'Im NVS-Flash speichern & CYD neu starten 🚀',
+
+    // Start-Assistent (Name + Biom)
+    setupNameTitle: 'Wie heißt dein Pet?',
+    setupBiomeTitle: 'Wähle ein Zuhause',
+    setupEggTitle: 'Dein Ei ist bereit!',
+    setupEggText: 'Tippe auf das Ei, um es zu wärmen. Sobald es geschlüpft ist, füttere es mit FÜTTERN.',
+    setupNext: 'WEITER',
+    setupBack: 'ZURÜCK',
+    setupStart: 'LOS GEHT\'S',
+    setupDelete: 'LÖSCH',
+    setupNameHint: 'Bis zu 10 Buchstaben',
+    biomePerkDesert: '+25% Bergbau',
+    biomePerkGrassland: 'Eier schlüpfen schneller',
+    biomePerkWater: '+20 Max. Mana',
+    biomePerkForest: '+15% Rezept-XP',
+
+    // Einführung, Hinweise & Erstnutzungs-Bonus
+    unlockNew: 'NEU',
+    unlockNextPrefix: 'Nächstes',
+    firstUseBonus: 'Zum ersten Mal! +{xp} XP',
+    basicFoodEaten: '{name} gegessen! +{gain} FD',
+    notHungry: 'Gerade kein Hunger.',
+
+    // Zufallsereignisse & Koop-Quests
+    questStarted: 'Koop-Quest: {name}',
+    questNoneAvailable: 'Noch keine Koop-Quest verfügbar.',
+    questProgress: 'Du {me}/{n} · Partner {other}/{n}',
+    questYourPartDone: 'Dein Teil ist geschafft! Warte auf den Partner...',
+    questDone: 'Quest geschafft! +{coins} Münzen, +{xp} XP',
+    questExpired: 'Quest abgelaufen. Starte eine neue!',
+    questBadge: 'QUEST',
   },
 };

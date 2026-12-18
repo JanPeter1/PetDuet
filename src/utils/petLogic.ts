@@ -8,6 +8,7 @@ import {
   MagicSpell,
   InventoryItem,
 } from '../types/pet';
+import { getEarlyXpForLevel } from '../engine/progression';
 
 export const BIOMES: Record<
   BiomeType,
@@ -296,14 +297,14 @@ export interface ShopCatalogItem {
 }
 
 export const SHOP_ITEMS_CATALOG: ShopCatalogItem[] = [
-  { id: 'food_apple', priceCoins: 5, minLevel: 1, item: { ...FOOD_CATALOG.food_apple } },
-  { id: 'food_snack', priceCoins: 8, minLevel: 1, item: { ...FOOD_CATALOG.food_snack } },
-  { id: 'food_herb_salad', priceCoins: 22, minLevel: 1, item: { ...FOOD_CATALOG.food_herb_salad } },
-  { id: 'food_berry_pie', priceCoins: 40, minLevel: 2, item: { ...FOOD_CATALOG.food_berry_pie } },
+  { id: 'food_apple', priceCoins: 5, minLevel: 5, item: { ...FOOD_CATALOG.food_apple } },
+  { id: 'food_snack', priceCoins: 8, minLevel: 5, item: { ...FOOD_CATALOG.food_snack } },
+  { id: 'food_herb_salad', priceCoins: 22, minLevel: 5, item: { ...FOOD_CATALOG.food_herb_salad } },
+  { id: 'food_berry_pie', priceCoins: 40, minLevel: 6, item: { ...FOOD_CATALOG.food_berry_pie } },
   {
     id: 'item_salve',
     priceCoins: 25,
-    minLevel: 1,
+    minLevel: 5,
     item: {
       id: 'item_salve',
       name: 'Healing Salve',
@@ -321,7 +322,7 @@ export const SHOP_ITEMS_CATALOG: ShopCatalogItem[] = [
   {
     id: 'item_energy_elixir',
     priceCoins: 35,
-    minLevel: 2,
+    minLevel: 6,
     item: {
       id: 'item_energy_elixir',
       name: 'Energy Tonic',
@@ -338,7 +339,7 @@ export const SHOP_ITEMS_CATALOG: ShopCatalogItem[] = [
   {
     id: 'mat_herb',
     priceCoins: 8,
-    minLevel: 1,
+    minLevel: 5,
     item: {
       id: 'mat_herb',
       name: 'Meadow Herb',
@@ -354,7 +355,7 @@ export const SHOP_ITEMS_CATALOG: ShopCatalogItem[] = [
   {
     id: 'mat_meat',
     priceCoins: 12,
-    minLevel: 1,
+    minLevel: 5,
     item: {
       id: 'mat_meat',
       name: 'Raw Meat',
@@ -370,7 +371,7 @@ export const SHOP_ITEMS_CATALOG: ShopCatalogItem[] = [
   {
     id: 'mat_mushroom',
     priceCoins: 12,
-    minLevel: 1,
+    minLevel: 5,
     item: {
       id: 'mat_mushroom',
       name: 'Forest Mushroom',
@@ -386,7 +387,7 @@ export const SHOP_ITEMS_CATALOG: ShopCatalogItem[] = [
   {
     id: 'mat_sunstone',
     priceCoins: 25,
-    minLevel: 2,
+    minLevel: 6,
     item: {
       id: 'mat_sunstone',
       name: 'Sun Salt',
@@ -402,7 +403,7 @@ export const SHOP_ITEMS_CATALOG: ShopCatalogItem[] = [
   {
     id: 'acc_wizard',
     priceCoins: 110,
-    minLevel: 4,
+    minLevel: 7,
     item: {
       id: 'acc_wizard',
       name: 'Starry Wizard Cowl',
@@ -420,7 +421,7 @@ export const SHOP_ITEMS_CATALOG: ShopCatalogItem[] = [
   {
     id: 'acc_tophat',
     priceCoins: 140,
-    minLevel: 5,
+    minLevel: 8,
     item: {
       id: 'acc_tophat',
       name: 'Fancy Top Hat',
@@ -446,7 +447,7 @@ export const RECIPES: Recipe[] = [
     description: 'Fresh crisp greens picked at dawn. Holds hunger for 4 ticks!',
     description_de: 'Frischer Salat aus Wiesenkräutern. Hält 4 Ticks ohne Hunger-Abzug!',
     icon: '🥗',
-    minLevel: 1,
+    minLevel: 5,
     ingredients: [{ itemId: 'mat_herb', name: 'Meadow Herb', name_de: 'Wiesenkräuter', count: 2 }],
     resultItem: { ...FOOD_CATALOG.food_herb_salad },
     xpReward: 35,
@@ -458,7 +459,7 @@ export const RECIPES: Recipe[] = [
     description: 'Cured under the intense desert sun. Holds hunger for 6 ticks!',
     description_de: 'Unter Wüstensonne getrocknetes Dörrfleisch. Hält 6 Ticks ohne Abzug!',
     icon: '🥩',
-    minLevel: 2,
+    minLevel: 5,
     ingredients: [
       { itemId: 'mat_meat', name: 'Raw Meat', name_de: 'Rohes Fleisch', count: 2 },
       { itemId: 'mat_sunstone', name: 'Sun Salt', name_de: 'Sonnensalz', count: 1 },
@@ -473,7 +474,7 @@ export const RECIPES: Recipe[] = [
     description: 'Sweet wild forest berries baked cozy. Holds hunger for 5 ticks!',
     description_de: 'Süße Waldbeeren-Tarte vom Lagerfeuer. Hält 5 Ticks lang satt!',
     icon: '🥧',
-    minLevel: 2,
+    minLevel: 6,
     ingredients: [
       { itemId: 'mat_herb', name: 'Meadow Herb', name_de: 'Wiesenkräuter', count: 1 },
       { itemId: 'mat_mushroom', name: 'Forest Mushroom', name_de: 'Waldpilz', count: 1 },
@@ -488,7 +489,7 @@ export const RECIPES: Recipe[] = [
     description: 'A steaming gourmet pot. Holds hunger for 8 ticks!',
     description_de: 'Dampfender Eintopf mit Waldpilzen & Tang. Hält 8 Ticks ohne Abzug!',
     icon: '🍲',
-    minLevel: 4,
+    minLevel: 7,
     ingredients: [
       { itemId: 'mat_mushroom', name: 'Forest Mushroom', name_de: 'Waldpilz', count: 2 },
       { itemId: 'mat_kelp', name: 'Lagoon Kelp', name_de: 'Lagunentang', count: 2 },
@@ -503,7 +504,7 @@ export const RECIPES: Recipe[] = [
     description: 'A shimmering feast blessed with all biome essences. Holds 12 ticks!',
     description_de: 'Legendäres Festmahl aller 4 Biome. Hält 12 Ticks ohne Abzug!',
     icon: '🧁',
-    minLevel: 6,
+    minLevel: 9,
     ingredients: [
       { itemId: 'mat_sunstone', name: 'Sun Salt', name_de: 'Sonnensalz', count: 2 },
       { itemId: 'mat_kelp', name: 'Lagoon Kelp', name_de: 'Lagunentang', count: 2 },
@@ -524,7 +525,7 @@ export const JOBS: Job[] = [
     description: 'Scour local thickets for wild herbs and fresh orchard apples.',
     description_de: 'Durchstreife Dickichte nach Wiesenkräutern und frischen Äpfeln.',
     icon: '🧺',
-    minLevel: 1,
+    minLevel: 4,
     durationSeconds: 60,
     coinReward: 15,
     xpReward: 25,
@@ -538,7 +539,7 @@ export const JOBS: Job[] = [
     description: 'Patrol paths for meat rations and a crunchy Pixel Snack.',
     description_de: 'Bewache die Dorfpfade gegen rohes Fleisch & Pixel-Snacks.',
     icon: '🛡️',
-    minLevel: 2,
+    minLevel: 5,
     durationSeconds: 120,
     coinReward: 30,
     xpReward: 50,
@@ -552,7 +553,7 @@ export const JOBS: Job[] = [
     description: 'Delve into caverns for Sun Salt and trail rations.',
     description_de: 'Finde Sonnensalz-Kristalle und herzhaftes Dörrfleisch.',
     icon: '⛏️',
-    minLevel: 3,
+    minLevel: 6,
     durationSeconds: 180,
     coinReward: 55,
     xpReward: 90,
@@ -566,7 +567,7 @@ export const JOBS: Job[] = [
     description: 'Gather lagoon kelp and prepare nutritious salads on duty.',
     description_de: 'Sammle Lagunentang und frischen Wiesenkräuter-Salat.',
     icon: '⚗️',
-    minLevel: 5,
+    minLevel: 8,
     durationSeconds: 300,
     coinReward: 90,
     xpReward: 150,
@@ -584,7 +585,7 @@ export const SPELLS: MagicSpell[] = [
     description: 'Cleanses impurities and cures snack tummyaches immediately.',
     description_de: 'Reinigt dein Pet sofort und heilt Bauchweh / Krankheiten.',
     icon: '🫧',
-    minLevel: 1,
+    minLevel: 6,
     manaCost: 15,
     biome: 'grassland',
     target: 'self',
@@ -600,7 +601,7 @@ export const SPELLS: MagicSpell[] = [
     description: 'Channels primal life energy to heal your pet and restore +25 HP.',
     description_de: 'Kanalisiert Lebensenergie für +25 LP und +10 Glück.',
     icon: '💖',
-    minLevel: 2,
+    minLevel: 6,
     manaCost: 20,
     biome: 'grassland',
     target: 'self',
@@ -616,7 +617,7 @@ export const SPELLS: MagicSpell[] = [
     description: 'Conjures spectral mana-berries satiating your pet for 3 ticks.',
     description_de: 'Beschwört Mana-Beeren (+35 Hunger, 3 Ticks kein Abzug!).',
     icon: '🍓',
-    minLevel: 3,
+    minLevel: 7,
     manaCost: 25,
     biome: 'desert',
     target: 'self',
@@ -632,7 +633,7 @@ export const SPELLS: MagicSpell[] = [
     description: 'Beams a surge of pure friendship across the socket to your buddy!',
     description_de: 'Sendet eine Welle purer Freundschaft direkt ans Partner-CYD!',
     icon: '✨',
-    minLevel: 3,
+    minLevel: 6,
     manaCost: 30,
     biome: 'water',
     target: 'friend',
@@ -648,7 +649,7 @@ export const SPELLS: MagicSpell[] = [
     description: 'Summons an elemental aurora restoring both pets simultaneously!',
     description_de: 'Entfesselt Nordlichter, die beide verbundenen Pets heilen!',
     icon: '🌟',
-    minLevel: 5,
+    minLevel: 10,
     manaCost: 45,
     biome: 'forest',
     target: 'both',
@@ -779,7 +780,8 @@ export const CATALOG_ITEMS: InventoryItem[] = [
 ];
 
 export function getXPForNextLevel(level: number): number {
-  return Math.floor(100 * Math.pow(1.3, level - 1));
+  // Early levels come from rules.json (progression.xp_curve) so the onboarding pace is tunable
+  return getEarlyXpForLevel(level) ?? Math.floor(100 * Math.pow(1.3, level - 1));
 }
 
 export function checkEvolution(level: number, currentPhase: EvolutionPhase): EvolutionPhase {
@@ -806,7 +808,7 @@ export function createInitialPet(
     phase: 'Egg',
     level: 1,
     xp: 0,
-    xpNext: 100,
+    xpNext: getXPForNextLevel(1),
     stats: {
       health: 100,
       hunger: 85,
@@ -860,6 +862,8 @@ export function createInitialPet(
     lastFedAt: Date.now(),
     lastInteractedAt: Date.now(),
     learnedSpells: [],
+    setupDone: false, // first-start wizard (name + biome) still pending
+    seenFeatures: [],
   };
 }
 
@@ -878,7 +882,7 @@ export function createInitialFriendPet(
     phase: 'Baby',
     level: 2,
     xp: 40,
-    xpNext: 130,
+    xpNext: getXPForNextLevel(2),
     stats: {
       health: 95,
       hunger: 80,
@@ -932,5 +936,7 @@ export function createInitialFriendPet(
     lastFedAt: Date.now() - 1800000,
     lastInteractedAt: Date.now() - 600000,
     learnedSpells: ['spl_cleanse', 'spl_heal'],
+    setupDone: true,
+    seenFeatures: [],
   };
 }

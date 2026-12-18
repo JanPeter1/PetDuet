@@ -114,12 +114,18 @@ ESP32 CYD 1 ←[WebSocket]→ PHP Server (Relay + SQLite) ←[WebSocket]→ ESP3
   "jobs": [{ "id": "job_forage", "energy_cost": 20, "rewards": {...} }],
   "spells": [{ "id": "spl_cleanse", "mana_cost": 15, "target": "self", "effects": {...} }],
   "daily_missions": [{ "action_type": "feed", "target_count": 3, "rewards": {...} }],
-  "shop": { "items": [...], "recipes": [...], "spells": [...] }
+  "shop": { "items": [...], "recipes": [...], "spells": [...] },
+  "progression": { "unlocks": [{ "id": "bath", "min_level": 2 }], "xp_curve": {...}, "basic_food": {...} },
+  "events": { "list": [{ "id": "evt_butterfly", "min_level": 2, "coop": false, "effects": {...} }] },
+  "coop_quests": { "list": [{ "id": "cq_picnic", "goal": { "action_type": "feed", "target_per_player": 2 } }] }
 }
 ```
 
 - All text is bilingual: `name`/`name_de`, `description`/`description_de`
 - Keys use camelCase for ArduinoJson + PHP `json_decode` compatibility
+- Features unlock level by level (`progression.unlocks`); `min_level` of jobs/recipes/spells/shop items must follow that ladder. The web simulator keeps its own catalogs in `src/utils/petLogic.ts` - change levels in both places.
+- `rules.json` must stay below the firmware OTA buffer (36,864 bytes, `cyd_net.cpp`); after changing it update `php_server/ota_manifest.json` (version, size, sha256) and copy the file to all four locations (`data/`, `src/engine/config/`, `esp32_firmware/`, `php_server/`).
+- Logic tests for unlocks/events/quests: `node tests/web/run_progression_check.mjs`
 
 ## Common Development Tasks
 

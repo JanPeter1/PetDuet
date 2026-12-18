@@ -394,7 +394,7 @@ static void testJsonRuleParser() {
       fileBuf[n] = '\0';
       TamagotchiCoreEngine fullEng;
       CHECK(fullEng.loadRulesJson(fileBuf));
-      CHECK(std::strcmp(fullEng.rules.version, "1.1.0") == 0);
+      CHECK(std::strcmp(fullEng.rules.version, "1.2.0") == 0);
       CHECK(fullEng.rules.foodDefCount == 7);
       CHECK(fullEng.rules.biomeCount == 4);
       CHECK(fullEng.rules.recipeCount == 5);

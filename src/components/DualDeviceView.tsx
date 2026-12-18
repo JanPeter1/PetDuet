@@ -1,7 +1,8 @@
 import React from 'react';
-import { PetState, FriendPetSummary, BiomeType, SeasonType } from '../types/pet';
+import { PetState, FriendPetSummary, BiomeType, SeasonType, CoopQuestState } from '../types/pet';
 import { CYDDeviceFrame } from './CYDDeviceFrame';
 import { CYDScreen } from './CYDScreen';
+import { SetupWizard } from './SetupWizard';
 import { BIOMES, SEASONS } from '../utils/petLogic';
 import { cydAudio } from '../utils/audio';
 import { translations, Language } from '../utils/i18n';
@@ -32,6 +33,10 @@ interface DualDeviceViewProps {
   isAuroraActive?: boolean;
   incomingTradeCountDev1?: number;
   incomingTradeCountDev2?: number;
+  /** Called when the first-start wizard of device 1 is finished (pet name + biome). */
+  onDev1Setup?: (petName: string, biome: BiomeType) => void;
+  /** Shared co-op quest of the two partners. */
+  coopQuest?: CoopQuestState | null;
 }
 
 export const DualDeviceView: React.FC<DualDeviceViewProps> = ({
@@ -60,6 +65,8 @@ export const DualDeviceView: React.FC<DualDeviceViewProps> = ({
   isAuroraActive = false,
   incomingTradeCountDev1 = 0,
   incomingTradeCountDev2 = 0,
+  onDev1Setup,
+  coopQuest = null,
 }) => {
   const t = translations[language] || translations.de;
   const currentSeason = SEASONS[device1Pet.season] || SEASONS.spring;
@@ -193,6 +200,13 @@ export const DualDeviceView: React.FC<DualDeviceViewProps> = ({
             onReset={() => onDev1Action('reset')}
             onBoot={() => onDev1Action('boot')}
           >
+            {device1Pet.setupDone === false ? (
+              <SetupWizard
+                language={language}
+                initialBiome={device1Pet.biome}
+                onComplete={(petName, biome) => onDev1Setup?.(petName, biome)}
+              />
+            ) : (
             <CYDScreen
               myPet={device1Pet}
               friendPet={device1FriendSummary}
@@ -220,7 +234,11 @@ export const DualDeviceView: React.FC<DualDeviceViewProps> = ({
               coopWaitingRole={dev1CoopRole}
               coopRemainingSec={coopRemainingSec}
               pendingIncomingTradesCount={incomingTradeCountDev1}
+              onFeedBasic={() => onDev1Action('feed_basic')}
+              coopQuest={coopQuest}
+              deviceRole="DEV1"
             />
+            )}
           </CYDDeviceFrame>
         </div>
 
@@ -315,6 +333,9 @@ export const DualDeviceView: React.FC<DualDeviceViewProps> = ({
               coopWaitingRole={dev2CoopRole}
               coopRemainingSec={coopRemainingSec}
               pendingIncomingTradesCount={incomingTradeCountDev2}
+              onFeedBasic={() => onDev2Action('feed_basic')}
+              coopQuest={coopQuest}
+              deviceRole="DEV2"
             />
           </CYDDeviceFrame>
         </div>
