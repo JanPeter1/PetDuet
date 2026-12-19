@@ -277,9 +277,10 @@ Co-op events require the `coop_events` unlock and **both** pets to reach the eve
 | `rules.json` v1.2.0 (all four copies, OTA manifest) | done |
 | Web simulator (`src/engine/progression.ts`, setup wizard, progressive UI, events, quests) | done |
 | PHP `shop.php` level enforcement | works via the new `min_level` values |
-| C++ `TamagotchiCoreEngine.h` (unlock checks, event roll, quest state, first-use bonus, early XP curve, basic food) | **open** – must mirror `progression.ts` 1:1 |
-| LVGL UI (setup wizard with on-screen keyboard, fixed slots, hint strip) | **open** |
-| WebSocket quest/event messages + server relay | **open** |
+| C++ `TamagotchiCoreEngine.h` (unlock checks, event roll, quest state, first-use bonus, early XP curve, basic food, outbox) | done – mirrors `progression.ts`; host tests in `tests/firmware/test_firmware_engine.cpp` |
+| LVGL UI (setup wizard with on-screen keyboard, fixed slots with ghost placeholder, hint strip, shared quest tab, basic food in the feed flyout) | done – **not yet compiled/flashed** (no ESP-IDF in the dev container); needs a hardware test |
+| WebSocket messages `COOP_QUEST_START` (`questId\|remainingSec`), `COOP_QUEST_PROGRESS` (`questId\|action`), `EVENT_COOP` (event id) | done in firmware; the PHP relay forwards any type unchanged, no server change needed |
+| Persistence: NVS `pet_setup`, `pet_seen`; cloud save fields `setupDone`, `seenFeatures` | done (saves without the key count as "setup done") |
 
 **Size budget:** the firmware downloads `rules.json` into a 36 864-byte buffer (`cyd_net.cpp`). The file is now about 34 KB (was 24 KB), so only ~8 % headroom is left. Before adding more content, raise the buffer or serve a minified file (≈ 24 KB).
 

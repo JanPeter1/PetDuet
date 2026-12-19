@@ -210,6 +210,84 @@ struct EngineShopSpell {
   uint8_t healPower = 40;
 };
 
+
+// ============================================================================
+// PROGRESSION, EVENTS & CO-OP QUESTS (rules.json v1.2.0) - mirrors src/engine/progression.ts
+// ============================================================================
+enum EngineFeature : uint8_t {
+  FEAT_FEED = 0, FEAT_PET, FEAT_CHAT, FEAT_BATH, FEAT_DAILY_BONUS, FEAT_PLAY, FEAT_TREAT,
+  FEAT_JOBS, FEAT_INVENTORY, FEAT_COOK, FEAT_SHOP, FEAT_MAGIC, FEAT_COOP_QUEST, FEAT_TRADE,
+  FEAT_COOP_EVENTS, FEAT_DUAL_SPELL, FEAT_EVOLUTION, FEAT_COUNT
+};
+
+static const char* const ENGINE_FEATURE_IDS[FEAT_COUNT] = {
+  "feed", "pet", "chat", "bath", "daily_bonus", "play", "treat",
+  "jobs", "inventory", "cook", "shop", "magic", "coop_quest", "trade",
+  "coop_events", "dual_spell", "evolution"
+};
+
+enum EngineCoopAction : uint8_t { COOP_FEED = 0, COOP_PLAY, COOP_BATH, COOP_SEND_TREAT, COOP_CHAT, COOP_ACTION_COUNT };
+
+static const char* const ENGINE_COOP_ACTION_IDS[COOP_ACTION_COUNT] = { "feed", "play", "bath", "send_treat", "chat" };
+
+struct EngineUnlock {
+  uint8_t feature   = 0;
+  uint8_t minLevel  = 1;
+  char name[20]     = "";
+  char name_de[20]  = "";
+  char hint[64]     = "";
+  char hint_de[64]  = "";
+};
+
+struct EngineGameEvent {
+  char id[24]       = "";
+  uint8_t minLevel  = 1;
+  uint8_t weight    = 1;
+  bool coop         = false;
+  char text[56]     = "";
+  char text_de[56]  = "";
+  char name[20]     = "";
+  char name_de[20]  = "";
+  int8_t happiness  = 0;
+  int8_t energy     = 0;
+  int8_t hunger     = 0;
+  int8_t hygiene    = 0;
+  int8_t mana       = 0;
+  int16_t coins     = 0;
+  uint16_t xp       = 0;
+};
+
+struct EngineCoopQuestDef {
+  char id[20]       = "";
+  uint8_t minLevel  = 6;
+  uint8_t action    = COOP_FEED;
+  uint8_t target    = 1;
+  char name[24]     = "";
+  char name_de[28]  = "";
+  char desc[56]     = "";
+  char desc_de[56]  = "";
+  uint16_t coins    = 0;
+  uint16_t xp       = 0;
+  uint8_t mana      = 0;
+};
+
+struct EngineCoopQuest {
+  uint8_t status          = 0; // 0 none, 1 active, 2 completed, 3 expired
+  int8_t defIdx           = -1;
+  uint8_t action          = COOP_FEED;
+  uint8_t target          = 0;
+  uint8_t progressMe      = 0;
+  uint8_t progressPartner = 0;
+  uint16_t remainingSec   = 0;
+};
+
+// Messages the engine wants the network layer to send (zero heap ring buffer)
+enum EngineOutKind : uint8_t { OUT_NONE = 0, OUT_QUEST_START = 1, OUT_QUEST_PROGRESS = 2, OUT_EVENT_COOP = 3 };
+struct EngineOutMsg {
+  uint8_t kind = OUT_NONE;
+  char arg[40] = "";
+};
+
 struct EngineRules {
   char version[16]              = "1.0.4";
   uint16_t tickIntervalSeconds  = 6;
@@ -259,6 +337,31 @@ struct EngineRules {
   uint8_t shopRecipeCount       = 0;
   EngineShopSpell shopSpells[6];
   uint8_t shopSpellCount        = 0;
+
+  // Progression (all defaults = "nothing locked", so legacy rules behave as before)
+  bool progressionActive        = false;
+  uint8_t firstUseBonusXp       = 0;
+  uint8_t featureMinLevel[FEAT_COUNT] = {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
+  EngineUnlock unlocks[20];
+  uint8_t unlockCount           = 0;
+  uint16_t earlyXp[10]          = {0};
+  uint8_t earlyXpCount          = 0;
+  char basicFoodName[20]        = "";
+  char basicFoodName_de[20]     = "";
+  uint8_t basicFoodHunger       = 0;
+  uint8_t basicFoodXp           = 0;
+  uint8_t basicFoodMaxHunger    = 90;
+  // Random events
+  uint8_t eventsFromLevel       = 2;
+  uint16_t eventCheckIntervalSec = 45;
+  uint8_t eventChancePct        = 30;
+  uint16_t eventCooldownSec     = 120;
+  EngineGameEvent events[12];
+  uint8_t eventCount            = 0;
+  // Co-op quests
+  uint16_t questTimeLimitSec    = 1200;
+  EngineCoopQuestDef quests[8];
+  uint8_t questCount            = 0;
 };
 
 // ============================================================================
@@ -481,6 +584,18 @@ public:
   // Callback types for decoupled hardware event notifications
   typedef void (*EventCallback)(const char* eventName, void* data);
   EventCallback onEvent = nullptr;
+
+  // Progression / events / co-op quest state
+  bool setupDone              = true;   // fresh devices set this to false -> setup wizard
+  uint32_t seenFeaturesMask   = 0;      // features already used once (first-use XP bonus)
+  uint8_t partnerLevel        = 0;      // 0 = partner unknown / offline
+  uint16_t eventTimerSec      = 0;
+  uint16_t eventCooldownLeft  = 0;
+  int8_t pendingEventIdx      = -1;     // UI pops this to show a toast
+  bool pendingEventCoop       = false;
+  EngineCoopQuest quest;
+  EngineOutMsg outbox[4];
+  uint8_t outHead = 0, outCount = 0;
 
   TamagotchiCoreEngine() {
     initStartingInventory();
@@ -1106,6 +1221,8 @@ public:
     cur.skipWs();
     if (*cur.p != '{') return false;
 
+    resetProgressionRules();
+
     bool ok = cur.eachObjectEntry([&](const char* key, EngineJsonCursor& c) {
       if (std::strcmp(key, "version") == 0) {
         c.readString(rules.version, sizeof(rules.version));
@@ -1406,6 +1523,155 @@ public:
           }
         });
         syncMissionsFromRules();
+      } else if (std::strcmp(key, "progression") == 0) {
+        rules.progressionActive = true;
+        c.eachObjectEntry([&](const char* pk, EngineJsonCursor& pc) {
+          double dv = 0;
+          if (std::strcmp(pk, "first_use_bonus_xp") == 0 && pc.readDouble(dv)) {
+            rules.firstUseBonusXp = (uint8_t)engineClamp((int)dv, 0, 255);
+          } else if (std::strcmp(pk, "xp_curve") == 0) {
+            pc.eachObjectEntry([&](const char* xk, EngineJsonCursor& xc) {
+              if (std::strcmp(xk, "early_levels") == 0) {
+                rules.earlyXpCount = 0;
+                xc.eachArrayElement([&](int /*i*/, EngineJsonCursor& ec) {
+                  double ev = 0;
+                  if (rules.earlyXpCount < 10 && ec.readDouble(ev)) {
+                    rules.earlyXp[rules.earlyXpCount++] = (uint16_t)engineClamp((int)ev, 10, 65000);
+                  }
+                });
+              }
+            });
+          } else if (std::strcmp(pk, "basic_food") == 0) {
+            pc.eachObjectEntry([&](const char* bk, EngineJsonCursor& bc) {
+              double bv = 0;
+              if (std::strcmp(bk, "name") == 0) bc.readString(rules.basicFoodName, sizeof(rules.basicFoodName));
+              else if (std::strcmp(bk, "name_de") == 0) bc.readString(rules.basicFoodName_de, sizeof(rules.basicFoodName_de));
+              else if (std::strcmp(bk, "hunger_gain") == 0 && bc.readDouble(bv)) rules.basicFoodHunger = (uint8_t)engineClamp((int)bv, 0, 100);
+              else if (std::strcmp(bk, "xp") == 0 && bc.readDouble(bv)) rules.basicFoodXp = (uint8_t)engineClamp((int)bv, 0, 255);
+              else if (std::strcmp(bk, "max_hunger_to_eat") == 0 && bc.readDouble(bv)) rules.basicFoodMaxHunger = (uint8_t)engineClamp((int)bv, 1, 100);
+            });
+          } else if (std::strcmp(pk, "unlocks") == 0) {
+            rules.unlockCount = 0;
+            pc.eachArrayElement([&](int /*i*/, EngineJsonCursor& uc) {
+              if (rules.unlockCount >= 20) return;
+              EngineUnlock u = {};
+              char fid[16] = "";
+              uc.eachObjectEntry([&](const char* uk, EngineJsonCursor& ufc) {
+                double uv = 0;
+                if (std::strcmp(uk, "id") == 0) ufc.readString(fid, sizeof(fid));
+                else if (std::strcmp(uk, "min_level") == 0 && ufc.readDouble(uv)) u.minLevel = (uint8_t)engineClamp((int)uv, 1, 99);
+                else if (std::strcmp(uk, "name") == 0) ufc.readString(u.name, sizeof(u.name));
+                else if (std::strcmp(uk, "name_de") == 0) ufc.readString(u.name_de, sizeof(u.name_de));
+                else if (std::strcmp(uk, "hint") == 0) ufc.readString(u.hint, sizeof(u.hint));
+                else if (std::strcmp(uk, "hint_de") == 0) ufc.readString(u.hint_de, sizeof(u.hint_de));
+              });
+              for (uint8_t f = 0; f < FEAT_COUNT; f++) {
+                if (std::strcmp(fid, ENGINE_FEATURE_IDS[f]) == 0) {
+                  u.feature = f;
+                  rules.featureMinLevel[f] = u.minLevel;
+                  if (std::strlen(u.name_de) == 0) copyStr(u.name_de, sizeof(u.name_de), u.name);
+                  if (std::strlen(u.hint_de) == 0) copyStr(u.hint_de, sizeof(u.hint_de), u.hint);
+                  rules.unlocks[rules.unlockCount++] = u;
+                  break;
+                }
+              }
+            });
+          }
+        });
+      } else if (std::strcmp(key, "events") == 0) {
+        c.eachObjectEntry([&](const char* ek, EngineJsonCursor& ec) {
+          double dv = 0;
+          if (std::strcmp(ek, "enabled_from_level") == 0 && ec.readDouble(dv)) rules.eventsFromLevel = (uint8_t)engineClamp((int)dv, 1, 99);
+          else if (std::strcmp(ek, "check_interval_seconds") == 0 && ec.readDouble(dv)) rules.eventCheckIntervalSec = (uint16_t)engineClamp((int)dv, 5, 3600);
+          else if (std::strcmp(ek, "chance_percent") == 0 && ec.readDouble(dv)) rules.eventChancePct = (uint8_t)engineClamp((int)dv, 0, 100);
+          else if (std::strcmp(ek, "cooldown_seconds") == 0 && ec.readDouble(dv)) rules.eventCooldownSec = (uint16_t)engineClamp((int)dv, 0, 3600);
+          else if (std::strcmp(ek, "list") == 0) {
+            rules.eventCount = 0;
+            ec.eachArrayElement([&](int /*i*/, EngineJsonCursor& vc) {
+              if (rules.eventCount >= 12) return;
+              EngineGameEvent ev = {};
+              vc.eachObjectEntry([&](const char* vk, EngineJsonCursor& vfc) {
+                double vv = 0;
+                bool bv = false;
+                if (std::strcmp(vk, "id") == 0) vfc.readString(ev.id, sizeof(ev.id));
+                else if (std::strcmp(vk, "min_level") == 0 && vfc.readDouble(vv)) ev.minLevel = (uint8_t)engineClamp((int)vv, 1, 99);
+                else if (std::strcmp(vk, "weight") == 0 && vfc.readDouble(vv)) ev.weight = (uint8_t)engineClamp((int)vv, 1, 100);
+                else if (std::strcmp(vk, "coop") == 0 && vfc.readBool(bv)) ev.coop = bv;
+                else if (std::strcmp(vk, "text") == 0) vfc.readString(ev.text, sizeof(ev.text));
+                else if (std::strcmp(vk, "text_de") == 0) vfc.readString(ev.text_de, sizeof(ev.text_de));
+                else if (std::strcmp(vk, "name") == 0) vfc.readString(ev.name, sizeof(ev.name));
+                else if (std::strcmp(vk, "name_de") == 0) vfc.readString(ev.name_de, sizeof(ev.name_de));
+                else if (std::strcmp(vk, "effects") == 0) {
+                  vfc.eachObjectEntry([&](const char* fk, EngineJsonCursor& fc) {
+                    double fv = 0;
+                    if (!fc.readDouble(fv)) return;
+                    if (std::strcmp(fk, "happiness") == 0) ev.happiness = (int8_t)engineClamp((int)fv, -100, 100);
+                    else if (std::strcmp(fk, "energy") == 0) ev.energy = (int8_t)engineClamp((int)fv, -100, 100);
+                    else if (std::strcmp(fk, "hunger") == 0) ev.hunger = (int8_t)engineClamp((int)fv, -100, 100);
+                    else if (std::strcmp(fk, "hygiene") == 0) ev.hygiene = (int8_t)engineClamp((int)fv, -100, 100);
+                    else if (std::strcmp(fk, "mana") == 0) ev.mana = (int8_t)engineClamp((int)fv, -100, 100);
+                    else if (std::strcmp(fk, "coins") == 0) ev.coins = (int16_t)engineClamp((int)fv, -1000, 1000);
+                    else if (std::strcmp(fk, "xp") == 0) ev.xp = (uint16_t)engineClamp((int)fv, 0, 1000);
+                  });
+                }
+              });
+              if (std::strlen(ev.id) > 0) {
+                if (std::strlen(ev.text_de) == 0) copyStr(ev.text_de, sizeof(ev.text_de), ev.text);
+                if (std::strlen(ev.name_de) == 0) copyStr(ev.name_de, sizeof(ev.name_de), ev.name);
+                rules.events[rules.eventCount++] = ev;
+              }
+            });
+          }
+        });
+      } else if (std::strcmp(key, "coop_quests") == 0) {
+        c.eachObjectEntry([&](const char* qk, EngineJsonCursor& qc) {
+          double dv = 0;
+          if (std::strcmp(qk, "time_limit_minutes") == 0 && qc.readDouble(dv)) {
+            rules.questTimeLimitSec = (uint16_t)(engineClamp((int)dv, 1, 600) * 60);
+          } else if (std::strcmp(qk, "list") == 0) {
+            rules.questCount = 0;
+            qc.eachArrayElement([&](int /*i*/, EngineJsonCursor& dc) {
+              if (rules.questCount >= 8) return;
+              EngineCoopQuestDef q = {};
+              dc.eachObjectEntry([&](const char* dk, EngineJsonCursor& dfc) {
+                double dd = 0;
+                if (std::strcmp(dk, "id") == 0) dfc.readString(q.id, sizeof(q.id));
+                else if (std::strcmp(dk, "min_level") == 0 && dfc.readDouble(dd)) q.minLevel = (uint8_t)engineClamp((int)dd, 1, 99);
+                else if (std::strcmp(dk, "name") == 0) dfc.readString(q.name, sizeof(q.name));
+                else if (std::strcmp(dk, "name_de") == 0) dfc.readString(q.name_de, sizeof(q.name_de));
+                else if (std::strcmp(dk, "description") == 0) dfc.readString(q.desc, sizeof(q.desc));
+                else if (std::strcmp(dk, "description_de") == 0) dfc.readString(q.desc_de, sizeof(q.desc_de));
+                else if (std::strcmp(dk, "goal") == 0) {
+                  dfc.eachObjectEntry([&](const char* gk, EngineJsonCursor& gc) {
+                    double gv = 0;
+                    if (std::strcmp(gk, "action_type") == 0) {
+                      char at[16] = "";
+                      gc.readString(at, sizeof(at));
+                      for (uint8_t a = 0; a < COOP_ACTION_COUNT; a++) {
+                        if (std::strcmp(at, ENGINE_COOP_ACTION_IDS[a]) == 0) q.action = a;
+                      }
+                    } else if (std::strcmp(gk, "target_per_player") == 0 && gc.readDouble(gv)) {
+                      q.target = (uint8_t)engineClamp((int)gv, 1, 20);
+                    }
+                  });
+                } else if (std::strcmp(dk, "rewards") == 0) {
+                  dfc.eachObjectEntry([&](const char* rk, EngineJsonCursor& rc) {
+                    double rv = 0;
+                    if (!rc.readDouble(rv)) return;
+                    if (std::strcmp(rk, "coins") == 0) q.coins = (uint16_t)engineClamp((int)rv, 0, 5000);
+                    else if (std::strcmp(rk, "xp") == 0) q.xp = (uint16_t)engineClamp((int)rv, 0, 5000);
+                    else if (std::strcmp(rk, "mana") == 0) q.mana = (uint8_t)engineClamp((int)rv, 0, 100);
+                  });
+                }
+              });
+              if (std::strlen(q.id) > 0) {
+                if (std::strlen(q.name_de) == 0) copyStr(q.name_de, sizeof(q.name_de), q.name);
+                if (std::strlen(q.desc_de) == 0) copyStr(q.desc_de, sizeof(q.desc_de), q.desc);
+                rules.quests[rules.questCount++] = q;
+              }
+            });
+          }
+        });
       } else if (std::strcmp(key, "shop") == 0) {
         c.eachObjectEntry([&](const char* shk, EngineJsonCursor& shc) {
           if (std::strcmp(shk, "items") == 0) {
@@ -1496,6 +1762,7 @@ public:
 
     if (ok) {
       checkEvolution();
+      syncXpNextWithRules();
       if (onEvent) onEvent("CONFIG_LOADED", nullptr);
     }
     return ok;
@@ -1747,6 +2014,8 @@ public:
     if (std::strcmp(phase, "Egg") == 0) return;
 
     uint16_t dtSec = (elapsedSeconds > 0) ? elapsedSeconds : (rules.tickIntervalSeconds > 0 ? rules.tickIntervalSeconds : 6);
+    tickQuest(dtSec);
+    tickEvents(dtSec);
     const EngineBiomeRule* b = findBiomeRule(biome);
     float foodMult  = b ? b->foodDecayMult : 1.0f;
     float enerMult  = b ? b->energyDecayMult : 1.0f;
@@ -1971,6 +2240,7 @@ public:
     if (std::strcmp(season, "autumn") == 0) {
       xpGain = (uint16_t)((xpGain * 130U) / 100U); // Autumn +30% cooking XP
     }
+    markFeatureUsed(FEAT_COOK);
     addXP(xpGain);
     return true;
   }
@@ -2019,6 +2289,7 @@ public:
         attentionTimerSec = 0;
       }
     }
+    markFeatureUsed(FEAT_MAGIC);
     addXP(sp.xpReward);
     recordAction("magic", 1);
     return true;
@@ -2027,7 +2298,293 @@ public:
   // --------------------------------------------------------------------------
   // Daily Missions
   // --------------------------------------------------------------------------
+  // --------------------------------------------------------------------------
+  // Progression: level-based feature unlocks (mirror of progression.ts)
+  // --------------------------------------------------------------------------
+  void resetProgressionRules() {
+    rules.progressionActive = false;
+    rules.firstUseBonusXp = 0;
+    for (uint8_t f = 0; f < FEAT_COUNT; f++) rules.featureMinLevel[f] = 1;
+    rules.unlockCount = 0;
+    rules.earlyXpCount = 0;
+    rules.basicFoodName[0] = '\0';
+    rules.basicFoodName_de[0] = '\0';
+    rules.basicFoodHunger = 0;
+    rules.basicFoodXp = 0;
+    rules.basicFoodMaxHunger = 90;
+    rules.eventsFromLevel = 2;
+    rules.eventCheckIntervalSec = 45;
+    rules.eventChancePct = 30;
+    rules.eventCooldownSec = 120;
+    rules.eventCount = 0;
+    rules.questTimeLimitSec = 1200;
+    rules.questCount = 0;
+  }
+
+  bool isFeatureUnlocked(uint8_t feature) const {
+    if (feature >= FEAT_COUNT || !rules.progressionActive) return true;
+    return level >= rules.featureMinLevel[feature];
+  }
+
+  // Next not yet unlocked level and its features (fills out[] with unlock indices). Returns count.
+  uint8_t getNextUnlocks(uint8_t* outIdx, uint8_t maxOut, uint8_t* outLevel) const {
+    uint8_t best = 255;
+    for (uint8_t i = 0; i < rules.unlockCount; i++) {
+      if (rules.unlocks[i].minLevel > level && rules.unlocks[i].minLevel < best) best = rules.unlocks[i].minLevel;
+    }
+    if (best == 255) return 0;
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < rules.unlockCount && n < maxOut; i++) {
+      if (rules.unlocks[i].minLevel == best) outIdx[n++] = i;
+    }
+    if (outLevel) *outLevel = best;
+    return n;
+  }
+
+  // Unlocks gained going from oldLevel to the current level.
+  uint8_t getNewUnlocks(uint8_t oldLevel, uint8_t* outIdx, uint8_t maxOut) const {
+    uint8_t n = 0;
+    if (!rules.progressionActive) return 0;
+    for (uint8_t i = 0; i < rules.unlockCount && n < maxOut; i++) {
+      if (rules.unlocks[i].minLevel > oldLevel && rules.unlocks[i].minLevel <= level) outIdx[n++] = i;
+    }
+    return n;
+  }
+
+  uint16_t xpForLevel(uint8_t lvl) const {
+    if (lvl >= 1 && lvl <= rules.earlyXpCount) return rules.earlyXp[lvl - 1];
+    return (uint16_t)(rules.baseXpRequirement * std::pow(rules.xpLevelMultiplier, lvl - 1));
+  }
+
+  // Only active when the rules carry an early XP curve, so legacy saves keep their xpNext.
+  void syncXpNextWithRules() {
+    if (rules.earlyXpCount == 0) return;
+    xpNext = xpForLevel(level);
+    if (xp >= xpNext) xp = (uint16_t)(xpNext > 0 ? xpNext - 1 : 0);
+  }
+
+  // First use of a feature gives a one-time XP bonus. Returns true if it was the first use.
+  bool markFeatureUsed(uint8_t feature) {
+    if (feature >= FEAT_COUNT) return false;
+    uint32_t bit = (uint32_t)1 << feature;
+    if (seenFeaturesMask & bit) return false;
+    seenFeaturesMask |= bit;
+    if (rules.firstUseBonusXp > 0) addXP(rules.firstUseBonusXp);
+    if (onEvent) onEvent("FEATURE_FIRST_USE", (void*)&feature);
+    return true;
+  }
+
+  // Free fallback meal when the backpack is empty.
+  bool feedBasic() {
+    if (rules.basicFoodHunger == 0 || stats.hunger >= rules.basicFoodMaxHunger) return false;
+    isSleeping = false;
+    stats.hunger = (uint8_t)engineMin((int)rules.maxStatValue, (int)stats.hunger + (int)rules.basicFoodHunger);
+    if (stats.hunger > 0 && !isSick && stats.happiness > 0 && poopCount == 0) {
+      attentionNeeded = false;
+      attentionTimerSec = 0;
+    }
+    markFeatureUsed(FEAT_FEED);
+    addXP(rules.basicFoodXp);
+    recordAction("feed", 1);
+    return true;
+  }
+
+  // --------------------------------------------------------------------------
+  // Random events
+  // --------------------------------------------------------------------------
+  void applyEventEffects(const EngineGameEvent& e) {
+    int mx = rules.maxStatValue;
+    stats.happiness = (uint8_t)engineClamp((int)stats.happiness + e.happiness, 0, mx);
+    stats.energy    = (uint8_t)engineClamp((int)stats.energy + e.energy, 0, mx);
+    stats.hunger    = (uint8_t)engineClamp((int)stats.hunger + e.hunger, 0, mx);
+    stats.hygiene   = (uint8_t)engineClamp((int)stats.hygiene + e.hygiene, 0, mx);
+    stats.mana      = (uint8_t)engineClamp((int)stats.mana + e.mana, 0, (int)getEffectiveMaxMana());
+    coins = (uint16_t)engineClamp((int)coins + e.coins, 0, 65000);
+    if (e.xp > 0) addXP(e.xp);
+  }
+
+  int8_t findEventIdx(const char* id) const {
+    for (uint8_t i = 0; i < rules.eventCount; i++) {
+      if (std::strcmp(rules.events[i].id, id) == 0) return (int8_t)i;
+    }
+    return -1;
+  }
+
+  bool eventEligible(const EngineGameEvent& e) const {
+    if (level < e.minLevel) return false;
+    if (e.coop) return isFeatureUnlocked(FEAT_COOP_EVENTS) && partnerLevel >= e.minLevel && partnerLevel > 0;
+    return true;
+  }
+
+  // Rolls one weighted event. Returns index or -1. Does not apply it.
+  int8_t rollEvent() const {
+    uint32_t total = 0;
+    for (uint8_t i = 0; i < rules.eventCount; i++) {
+      if (eventEligible(rules.events[i])) total += rules.events[i].weight;
+    }
+    if (total == 0) return -1;
+    uint32_t pick = (uint32_t)engineRandom(0, (long)total);
+    for (uint8_t i = 0; i < rules.eventCount; i++) {
+      if (!eventEligible(rules.events[i])) continue;
+      if (pick < rules.events[i].weight) return (int8_t)i;
+      pick -= rules.events[i].weight;
+    }
+    return -1;
+  }
+
+  void triggerEvent(int8_t idx) {
+    if (idx < 0 || idx >= (int8_t)rules.eventCount) return;
+    const EngineGameEvent& e = rules.events[idx];
+    applyEventEffects(e);
+    pendingEventIdx = idx;
+    pendingEventCoop = e.coop;
+    eventCooldownLeft = rules.eventCooldownSec;
+    if (e.coop) pushOutbox(OUT_EVENT_COOP, e.id);
+    if (onEvent) onEvent("RANDOM_EVENT", (void*)&e);
+  }
+
+  void tickEvents(uint16_t dtSec) {
+    if (rules.eventCount == 0 || level < rules.eventsFromLevel) return;
+    if (eventCooldownLeft > 0) eventCooldownLeft = (eventCooldownLeft > dtSec) ? (uint16_t)(eventCooldownLeft - dtSec) : 0;
+    eventTimerSec = (uint16_t)(eventTimerSec + dtSec);
+    if (eventTimerSec < rules.eventCheckIntervalSec) return;
+    eventTimerSec = 0;
+    if (eventCooldownLeft > 0 || isSleeping) return;
+    if (engineRandom(0, 100) >= (long)rules.eventChancePct) return;
+    triggerEvent(rollEvent());
+  }
+
+  // Event announced by the partner (coop events hit both devices).
+  bool receiveCoopEvent(const char* eventId) {
+    if (!eventId || !isFeatureUnlocked(FEAT_COOP_EVENTS)) return false;
+    int8_t idx = findEventIdx(eventId);
+    if (idx < 0 || !rules.events[idx].coop) return false;
+    applyEventEffects(rules.events[idx]);
+    pendingEventIdx = idx;
+    pendingEventCoop = true;
+    eventCooldownLeft = rules.eventCooldownSec;
+    return true;
+  }
+
+  // Returns the pending event index once, then clears it.
+  int8_t popPendingEvent() {
+    int8_t r = pendingEventIdx;
+    pendingEventIdx = -1;
+    return r;
+  }
+
+  // --------------------------------------------------------------------------
+  // Outbox (messages for the network layer)
+  // --------------------------------------------------------------------------
+  void pushOutbox(uint8_t kind, const char* arg) {
+    if (outCount >= 4) { outHead = (uint8_t)((outHead + 1) % 4); outCount--; } // drop oldest
+    uint8_t slot = (uint8_t)((outHead + outCount) % 4);
+    outbox[slot].kind = kind;
+    copyStr(outbox[slot].arg, sizeof(outbox[slot].arg), arg);
+    outCount++;
+  }
+
+  bool popOutbox(EngineOutMsg& out) {
+    if (outCount == 0) return false;
+    out = outbox[outHead];
+    outHead = (uint8_t)((outHead + 1) % 4);
+    outCount--;
+    return true;
+  }
+
+  // --------------------------------------------------------------------------
+  // Shared co-op quest (both partners must reach the target)
+  // --------------------------------------------------------------------------
+  bool canStartCoopQuest(uint8_t defIdx) const {
+    if (defIdx >= rules.questCount || quest.status == 1) return false;
+    if (!isFeatureUnlocked(FEAT_COOP_QUEST)) return false;
+    const EngineCoopQuestDef& d = rules.quests[defIdx];
+    return level >= d.minLevel && partnerLevel >= d.minLevel;
+  }
+
+  void beginCoopQuest(uint8_t defIdx, uint16_t remainingSec) {
+    const EngineCoopQuestDef& d = rules.quests[defIdx];
+    quest.status = 1;
+    quest.defIdx = (int8_t)defIdx;
+    quest.action = d.action;
+    quest.target = d.target;
+    quest.progressMe = 0;
+    quest.progressPartner = 0;
+    quest.remainingSec = remainingSec;
+  }
+
+  bool startCoopQuest(uint8_t defIdx) {
+    if (!canStartCoopQuest(defIdx)) return false;
+    beginCoopQuest(defIdx, rules.questTimeLimitSec);
+    char arg[40];
+    std::snprintf(arg, sizeof(arg), "%s|%u", rules.quests[defIdx].id, (unsigned)rules.questTimeLimitSec);
+    pushOutbox(OUT_QUEST_START, arg);
+    markFeatureUsed(FEAT_COOP_QUEST);
+    return true;
+  }
+
+  // Partner started a quest. Ignored if one is already running.
+  bool receiveCoopQuestStart(const char* questId, uint16_t remainingSec) {
+    if (!questId || quest.status == 1) return false;
+    for (uint8_t i = 0; i < rules.questCount; i++) {
+      if (std::strcmp(rules.quests[i].id, questId) == 0) {
+        beginCoopQuest(i, remainingSec > 0 ? remainingSec : rules.questTimeLimitSec);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void finishQuestIfDone() {
+    if (quest.status != 1 || quest.progressMe < quest.target || quest.progressPartner < quest.target) return;
+    quest.status = 2;
+    const EngineCoopQuestDef& d = rules.quests[quest.defIdx];
+    coins = (uint16_t)engineMin(65000, (int)coins + (int)d.coins);
+    stats.mana = (uint8_t)engineMin((int)getEffectiveMaxMana(), (int)stats.mana + (int)d.mana);
+    addXP(d.xp);
+    if (onEvent) onEvent("COOP_QUEST_DONE", (void*)&d);
+  }
+
+  void recordCoopAction(uint8_t action) {
+    if (quest.status != 1 || quest.action != action || quest.progressMe >= quest.target) return;
+    quest.progressMe++;
+    char arg[40];
+    std::snprintf(arg, sizeof(arg), "%s|%s", rules.quests[quest.defIdx].id, ENGINE_COOP_ACTION_IDS[action]);
+    pushOutbox(OUT_QUEST_PROGRESS, arg);
+    finishQuestIfDone();
+  }
+
+  bool receiveCoopProgress(const char* questId, const char* actionId) {
+    if (quest.status != 1 || !questId || !actionId) return false;
+    if (std::strcmp(rules.quests[quest.defIdx].id, questId) != 0) return false;
+    if (std::strcmp(ENGINE_COOP_ACTION_IDS[quest.action], actionId) != 0) return false;
+    if (quest.progressPartner >= quest.target) return false;
+    quest.progressPartner++;
+    finishQuestIfDone();
+    return true;
+  }
+
+  void tickQuest(uint16_t dtSec) {
+    if (quest.status != 1) return;
+    if (quest.remainingSec > dtSec) {
+      quest.remainingSec = (uint16_t)(quest.remainingSec - dtSec);
+    } else {
+      quest.remainingSec = 0;
+      quest.status = 3;
+      if (onEvent) onEvent("COOP_QUEST_EXPIRED", nullptr);
+    }
+  }
+
+  void clearFinishedQuest() { if (quest.status >= 2) quest = EngineCoopQuest(); }
+
+  static uint8_t coopActionFromStr(const char* s) {
+    for (uint8_t a = 0; a < COOP_ACTION_COUNT; a++) if (s && std::strcmp(s, ENGINE_COOP_ACTION_IDS[a]) == 0) return a;
+    return 255;
+  }
+
   void recordAction(const char* actionType, uint8_t count = 1) {
+    uint8_t coopA = coopActionFromStr(actionType);
+    if (coopA != 255) recordCoopAction(coopA);
     for (uint8_t i = 0; i < missionCount; i++) {
       if (std::strcmp(missions[i].actionType, actionType) == 0 && !missions[i].completed) {
         missions[i].currentCount += count;
@@ -2169,6 +2726,7 @@ public:
       attentionNeeded = false;
       attentionTimerSec = 0;
     }
+    markFeatureUsed(FEAT_FEED);
     addXP(15);
     recordAction("feed", 1);
   }
@@ -2182,6 +2740,7 @@ public:
       attentionNeeded = false;
       attentionTimerSec = 0;
     }
+    markFeatureUsed(FEAT_PLAY);
     addXP(20);
     recordAction("play", 1);
   }
@@ -2195,6 +2754,7 @@ public:
       attentionNeeded = false;
       attentionTimerSec = 0;
     }
+    markFeatureUsed(FEAT_BATH);
     addXP(10);
     recordAction("bath", 1);
   }
@@ -2230,7 +2790,7 @@ public:
     while (xp >= xpNext) {
       xp -= xpNext;
       level++;
-      xpNext = (uint16_t)(rules.baseXpRequirement * std::pow(rules.xpLevelMultiplier, level - 1));
+      xpNext = xpForLevel(level);
       leveled = true;
     }
 
@@ -2359,7 +2919,7 @@ public:
     if (!outBuf || maxLen < 64) return 0;
     size_t pos = 0;
     outBuf[0] = '\0';
-    char tmp[384];
+    char tmp[512];
 
     appendJsonRaw(outBuf, maxLen, pos, "{\"deviceId\":");
     appendJsonEscapedStr(outBuf, maxLen, pos, deviceId ? deviceId : "CYD-DEV1");
@@ -2385,14 +2945,15 @@ public:
       "\"lastLoginDay\":%lu,\"purchasedRecipeMask\":%u,\"purchasedSpellMask\":%u,"
       "\"streakDays\":%u,\"streakClaimed\":%s,"
       "\"recipesCraftedCount\":%u,\"jobsCompletedCount\":%u,"
-      "\"spellsCastCount\":%u,\"treatsSentCount\":%u",
+      "\"spellsCastCount\":%u,\"treatsSentCount\":%u,\"setupDone\":%s,\"seenFeatures\":%lu",
       (unsigned)level, (unsigned)xp, (unsigned)xpNext, (unsigned)coins,
       (unsigned)eggWarmth, (unsigned)satietyTicks, isSick ? "true" : "false",
       (unsigned)poopCount, (unsigned)careMistakes, isSleeping ? "true" : "false",
       (unsigned long)lastLoginDay, (unsigned)purchasedRecipeMask, (unsigned)purchasedSpellMask,
       (unsigned)consecutiveLoginDays, streakClaimedToday ? "true" : "false",
       (unsigned)recipesCrafted, (unsigned)jobsCompleted,
-      (unsigned)spellsCast, (unsigned)treatsSent);
+      (unsigned)spellsCast, (unsigned)treatsSent,
+      setupDone ? "true" : "false", (unsigned long)seenFeaturesMask);
     appendJsonRaw(outBuf, maxLen, pos, tmp);
 
     appendJsonRaw(outBuf, maxLen, pos, ",\"equipped\":{\"head\":");
@@ -2458,6 +3019,7 @@ public:
     size_t trainerNameLen
   ) {
     bool parsedAny = false;
+    setupDone = true; // saves without the key predate the wizard
     c.eachObjectEntry([&](const char* pk, EngineJsonCursor& pfc) {
       double dv = 0;
       bool bv = false;
@@ -2495,6 +3057,11 @@ public:
         parsedAny = true;
       } else if (std::strcmp(pk, "xp") == 0 && pfc.readDouble(dv)) {
         xp = (uint16_t)engineClamp((int)dv, 0, 65000);
+      } else if (std::strcmp(pk, "setupDone") == 0) {
+        bool sb = true;
+        if (pfc.readBool(sb)) setupDone = sb;
+      } else if (std::strcmp(pk, "seenFeatures") == 0 && pfc.readDouble(dv)) {
+        seenFeaturesMask = (uint32_t)dv;
       } else if (std::strcmp(pk, "xpNext") == 0 && pfc.readDouble(dv)) {
         if (dv >= 50) xpNext = (uint16_t)engineClamp((int)dv, 50, 65000);
       } else if (std::strcmp(pk, "coins") == 0 && pfc.readDouble(dv)) {
@@ -2661,6 +3228,7 @@ public:
       }
     });
 
+    if (loadedPet) syncXpNextWithRules();
     if (loadedPet && onEvent) {
       onEvent("CLOUD_RESTORED", nullptr);
     }

@@ -451,6 +451,141 @@ static lv_obj_t* s_ota_pct_lbl = nullptr;
 // ============================================================================
 // GAME ACTIONS & CALLBACKS
 // ============================================================================
+// ============================================================================
+// PROGRESSIVE UI: locked features are hidden, the next unlock shows as a ghost slot
+// ============================================================================
+static lv_obj_t* s_left_btn[5]   = {nullptr};
+static lv_obj_t* s_right_btn[5]  = {nullptr};
+static lv_obj_t* s_left_ghost[5] = {nullptr};
+static lv_obj_t* s_right_ghost[5] = {nullptr};
+static lv_obj_t* s_left_ghost_lbl[5]  = {nullptr};
+static lv_obj_t* s_right_ghost_lbl[5] = {nullptr};
+static lv_obj_t* s_hint_lbl      = nullptr;
+static lv_obj_t* s_footer_btn    = nullptr;
+
+static const uint8_t LEFT_FEATS[5]  = { FEAT_FEED, FEAT_PLAY, FEAT_BATH, FEAT_MAGIC, FEAT_DAILY_BONUS };
+static const uint8_t RIGHT_FEATS[5] = { FEAT_TREAT, FEAT_CHAT, FEAT_DUAL_SPELL, FEAT_COOP_QUEST, FEAT_TRADE };
+
+static bool feature_ok(uint8_t f) {
+  return s_app && s_app->engine.isFeatureUnlocked(f);
+}
+
+static void banner_locked(uint8_t f) {
+  if (!s_app || f >= FEAT_COUNT) return;
+  char msg[40];
+  snprintf(msg, sizeof(msg), LANG_DE ? "Ab Level %u" : "Unlocks at Lv.%u", (unsigned)s_app->engine.rules.featureMinLevel[f]);
+  cyd_lvgl_show_banner(msg, 1800);
+}
+
+static const char* unlock_name(const EngineUnlock& u) {
+#if LANG_DE
+  return strlen(u.name_de) > 0 ? u.name_de : u.name;
+#else
+  return strlen(u.name) > 0 ? u.name : u.name_de;
+#endif
+}
+
+// "Lv.3: Play, Treat" - names only (fonts have no emoji)
+static void format_unlock_list(const uint8_t* idx, uint8_t n, char* out, size_t outLen) {
+  out[0] = '\0';
+  size_t used = 0;
+  for (uint8_t i = 0; i < n; i++) {
+    char nm[24];
+    sanitize_lvgl_text(unlock_name(s_app->engine.rules.unlocks[idx[i]]), nm, sizeof(nm));
+    int w = snprintf(out + used, outLen - used, "%s%s", i ? ", " : "", nm);
+    if (w < 0 || (size_t)w >= outLen - used) break;
+    used += (size_t)w;
+  }
+}
+
+static void refresh_progressive_ui(void) {
+  if (!s_app) return;
+  const TamagotchiCoreEngine& eng = s_app->engine;
+  uint8_t nextIdx[8];
+  uint8_t nextLv = 0;
+  uint8_t nextN = eng.getNextUnlocks(nextIdx, 8, &nextLv);
+
+  for (int i = 0; i < 10; i++) {
+    bool left = (i < 5);
+    int k = left ? i : i - 5;
+    uint8_t feat = left ? LEFT_FEATS[k] : RIGHT_FEATS[k];
+    lv_obj_t* btn = left ? s_left_btn[k] : s_right_btn[k];
+    lv_obj_t* ghost = left ? s_left_ghost[k] : s_right_ghost[k];
+    lv_obj_t* gl = left ? s_left_ghost_lbl[k] : s_right_ghost_lbl[k];
+    if (!btn || !ghost) continue;
+    if (eng.isFeatureUnlocked(feat)) {
+      lv_obj_clear_flag(btn, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_add_flag(ghost, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(btn, LV_OBJ_FLAG_HIDDEN);
+      if (nextN > 0 && eng.rules.featureMinLevel[feat] == nextLv) {
+        lv_label_set_text_fmt(gl, "Lv.%u", (unsigned)nextLv);
+        lv_obj_clear_flag(ghost, LV_OBJ_FLAG_HIDDEN);
+      } else {
+        lv_obj_add_flag(ghost, LV_OBJ_FLAG_HIDDEN);
+      }
+    }
+  }
+
+  if (s_footer_btn) {
+    if (eng.isFeatureUnlocked(FEAT_DAILY_BONUS)) lv_obj_clear_flag(s_footer_btn, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_footer_btn, LV_OBJ_FLAG_HIDDEN);
+  }
+
+  if (!s_hint_lbl) return;
+  char hint[72] = "";
+  if (eng.quest.status == 1 && eng.quest.defIdx >= 0 && eng.quest.defIdx < (int8_t)eng.rules.questCount) {
+    char qn[28];
+    const EngineCoopQuestDef& d = eng.rules.quests[eng.quest.defIdx];
+    sanitize_lvgl_text(PICK_RULE_NAME(d), qn, sizeof(qn));
+    snprintf(hint, sizeof(hint), "%s %u/%u | P %u/%u | %um", qn,
+             (unsigned)eng.quest.progressMe, (unsigned)eng.quest.target,
+             (unsigned)eng.quest.progressPartner, (unsigned)eng.quest.target,
+             (unsigned)((eng.quest.remainingSec + 59U) / 60U));
+  } else if (nextN > 0) {
+    char names[56];
+    format_unlock_list(nextIdx, nextN, names, sizeof(names));
+    snprintf(hint, sizeof(hint), LANG_DE ? "Lv.%u: %s" : "Next Lv.%u: %s", (unsigned)nextLv, names);
+  }
+  if (hint[0]) {
+    lv_label_set_text(s_hint_lbl, hint);
+    lv_obj_clear_flag(s_hint_lbl, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(s_hint_lbl, LV_OBJ_FLAG_HIDDEN);
+  }
+
+  // Toast for freshly unlocked features (level-ups from any source)
+  if (s_app->lastLevelSeen == 0) {
+    s_app->lastLevelSeen = eng.level;
+  } else if (eng.level > s_app->lastLevelSeen) {
+    uint8_t newIdx[8];
+    uint8_t n = eng.getNewUnlocks(s_app->lastLevelSeen, newIdx, 8);
+    s_app->lastLevelSeen = eng.level;
+    if (n > 0) {
+      char names[44], msg[64];
+      format_unlock_list(newIdx, n, names, sizeof(names));
+      snprintf(msg, sizeof(msg), LANG_DE ? "NEU: %s" : "NEW: %s", names);
+      cyd_sound_level_up();
+      cyd_lvgl_show_banner(msg, 4500);
+    }
+  }
+}
+
+void cyd_lvgl_announce_pending_event(void) {
+  if (!s_app) return;
+  int8_t idx = s_app->engine.popPendingEvent();
+  if (idx < 0 || idx >= (int8_t)s_app->engine.rules.eventCount) return;
+  const EngineGameEvent& ev = s_app->engine.rules.events[idx];
+  char txt[64];
+#if LANG_DE
+  sanitize_lvgl_text(strlen(ev.text_de) > 0 ? ev.text_de : ev.text, txt, sizeof(txt));
+#else
+  sanitize_lvgl_text(strlen(ev.text) > 0 ? ev.text : ev.text_de, txt, sizeof(txt));
+#endif
+  cyd_sound_treat_received();
+  cyd_lvgl_show_banner(txt, 3500);
+}
+
 static void check_level_up_notify(uint8_t prevLv) {
   if (!s_app) return;
   if (s_app->engine.level > prevLv) {
@@ -467,7 +602,25 @@ static void on_flyout_food_clicked(lv_event_t* e) {
   if (slotIdx == -1) {
     s_app->feedFlyoutOpen = false;
     rebuild_feed_flyout();
-    cyd_lvgl_open_modal(TAB_BAG);
+    if (feature_ok(FEAT_INVENTORY)) cyd_lvgl_open_modal(TAB_BAG);
+    else cyd_lvgl_show_banner(LANG_DE ? "Pet ist satt genug" : "Pet is full enough", 1800);
+    return;
+  }
+  if (slotIdx == -2) { // free basic meal
+    cyd_sound_click();
+    uint8_t prevLvB = s_app->engine.level;
+    if (s_app->engine.feedBasic()) {
+      cyd_sound_munch();
+      char bmsg[64];
+      snprintf(bmsg, sizeof(bmsg), LANG_DE ? "Brei! +%u FD" : "Porridge! +%u FD", (unsigned)s_app->engine.rules.basicFoodHunger);
+      cyd_lvgl_show_banner(bmsg, 2200);
+      check_level_up_notify(prevLvB);
+    } else {
+      cyd_lvgl_show_banner(LANG_DE ? "Noch nicht hungrig" : "Not hungry yet", 1800);
+    }
+    s_app->feedFlyoutOpen = false;
+    rebuild_feed_flyout();
+    cyd_lvgl_refresh_main_screen();
     return;
   }
   if (slotIdx < 0 || slotIdx >= s_app->engine.inventoryCount) return;
@@ -510,6 +663,22 @@ static void rebuild_feed_flyout(void) {
 
   uint8_t foodIdx[8];
   uint8_t cnt = s_app->engine.getAvailableFoods(foodIdx, 5);
+  bool basicOk = (s_app->engine.rules.basicFoodHunger > 0 &&
+                  s_app->engine.stats.hunger < s_app->engine.rules.basicFoodMaxHunger);
+  if (basicOk) {
+    lv_obj_t* bb = lv_btn_create(s_flyout_bar);
+    lv_obj_set_size(bb, 42, 36);
+    lv_obj_set_style_bg_color(bb, lv_color_hex(0x78350F), 0);
+    lv_obj_set_style_border_color(bb, lv_color_hex(0xFACC15), 0);
+    lv_obj_set_style_border_width(bb, 1, 0);
+    lv_obj_set_style_pad_all(bb, 1, 0);
+    lv_obj_add_event_cb(bb, on_flyout_food_clicked, LV_EVENT_CLICKED, (void*)(intptr_t)-2);
+    lv_obj_t* bl = lv_label_create(bb);
+    lv_label_set_text(bl, LANG_DE ? "BREI\n0$" : "MUSH\n0$");
+    lv_obj_set_style_text_font(bl, &lv_font_montserrat_8, 0);
+    lv_obj_center(bl);
+  }
+  if (cnt == 0 && basicOk) return;
   if (cnt == 0) {
     lv_obj_t* btn = lv_btn_create(s_flyout_bar);
     lv_obj_set_size(btn, 148, 34);
@@ -547,6 +716,7 @@ static void rebuild_feed_flyout(void) {
 static void on_left_btn_clicked(lv_event_t* e) {
   if (!s_app) return;
   int btnId = (int)(intptr_t)lv_event_get_user_data(e);
+  if (btnId >= 1 && btnId <= 5 && !feature_ok(LEFT_FEATS[btnId - 1])) { banner_locked(LEFT_FEATS[btnId - 1]); return; }
   cyd_sound_click();
   uint8_t prevLv = s_app->engine.level;
 
@@ -575,6 +745,7 @@ static void on_left_btn_clicked(lv_event_t* e) {
     case 5: // STATUS Modal (5-Tab)
       s_app->feedFlyoutOpen = false;
       rebuild_feed_flyout();
+      s_app->engine.markFeatureUsed(FEAT_DAILY_BONUS);
       cyd_lvgl_open_modal(TAB_STATUS);
       return;
   }
@@ -585,6 +756,7 @@ static void on_left_btn_clicked(lv_event_t* e) {
 static void on_right_btn_clicked(lv_event_t* e) {
   if (!s_app) return;
   int btnId = (int)(intptr_t)lv_event_get_user_data(e);
+  if (btnId >= 6 && btnId <= 10 && !feature_ok(RIGHT_FEATS[btnId - 6])) { banner_locked(RIGHT_FEATS[btnId - 6]); return; }
   cyd_sound_click();
   s_app->feedFlyoutOpen = false;
   rebuild_feed_flyout();
@@ -595,6 +767,7 @@ static void on_right_btn_clicked(lv_event_t* e) {
       cyd_sound_treat_sent();
       cyd_net_send_packet(s_app->config, s_app->friendPet, "TREAT", "Heart Donut");
       s_app->treatsSent++;
+      s_app->engine.markFeatureUsed(FEAT_TREAT);
       s_app->engine.addXP(25);
       s_app->engine.recordAction("send_treat", 1);
       cyd_lvgl_show_banner(TXT_BANNER_TREAT_SENT, 2500);
@@ -632,6 +805,7 @@ static void on_right_btn_clicked(lv_event_t* e) {
           cyd_lvgl_show_banner(LANG_DE ? "Segen! Dual-Cast 10s offen!" : "Blessing! 10s Dual-Cast open!", 2800);
         }
         s_app->spellsCast++;
+        s_app->engine.markFeatureUsed(FEAT_DUAL_SPELL);
         s_app->engine.recordAction("magic", 1);
       } else {
         cyd_lvgl_show_banner(TXT_BANNER_NO_MANA, 2000);
@@ -642,6 +816,7 @@ static void on_right_btn_clicked(lv_event_t* e) {
       cyd_lvgl_open_modal(TAB_QUEST);
       return;
     case 10: // TRADE Modal
+      s_app->engine.markFeatureUsed(FEAT_TRADE);
       cyd_lvgl_open_modal(TAB_TRADE);
       return;
   }
@@ -661,6 +836,7 @@ static void on_pet_stage_tapped(lv_event_t* /*e*/) {
     }
   } else {
     s_app->engine.stats.happiness = (uint8_t)engineMin(100, s_app->engine.stats.happiness + 5);
+    s_app->engine.markFeatureUsed(FEAT_PET);
     cyd_lvgl_show_banner(TXT_BANNER_CUDDLED, 1800);
   }
   cyd_lvgl_refresh_main_screen();
@@ -857,6 +1033,7 @@ static void on_job_start_cb(lv_event_t* e) {
   if (!s_app) return;
   int jIdx = (int)(intptr_t)lv_event_get_user_data(e);
   if (jIdx < 0 || jIdx >= (int)s_app->engine.rules.jobCount) return;
+  s_app->engine.markFeatureUsed(FEAT_JOBS);
   cyd_sound_click();
   if (s_app->activeJob.running) {
     cyd_lvgl_show_banner(LANG_DE ? "Beruf laeuft bereits!" : "Job already running!", 1800);
@@ -975,21 +1152,15 @@ static void on_quest_action_cb(lv_event_t* e) {
         break;
       }
     }
-  } else if (qCode == 2) { // Co-op Scout Patrol
-    cyd_net_send_packet(s_app->config, s_app->friendPet, "QUEST", "Scout Patrol");
-    s_app->engine.coins += 35;
-    s_app->engine.addXP(45);
-    s_app->jobsCompleted++;
-    cyd_sound_treat_sent();
-    cyd_lvgl_show_banner(LANG_DE ? "Spaeher-Quest! +35$ +45XP" : "Scout Patrol! +35$ +45XP", 2500);
-  } else if (qCode == 3) { // Treasure Hunt
-    cyd_net_send_packet(s_app->config, s_app->friendPet, "QUEST", "Treasure Hunt");
-    s_app->engine.coins += 50;
-    s_app->engine.addKnownItemById("food_apple", 1);
-    s_app->engine.addXP(60);
-    s_app->jobsCompleted++;
-    cyd_sound_level_up();
-    cyd_lvgl_show_banner(LANG_DE ? "Schatzsuche! +50$ +Apfel" : "Treasure Hunt! +50$ +Apple", 2500);
+  } else if (qCode == 10) { // dismiss finished/expired shared quest
+    s_app->engine.clearFinishedQuest();
+  } else if (qCode >= 20 && qCode < 20 + (int)s_app->engine.rules.questCount) { // start shared quest
+    if (s_app->engine.startCoopQuest((uint8_t)(qCode - 20))) {
+      cyd_sound_treat_sent();
+      cyd_lvgl_show_banner(LANG_DE ? "Koop-Quest gestartet!" : "Co-op quest started!", 2500);
+    } else {
+      cyd_lvgl_show_banner(LANG_DE ? "Partner nicht bereit" : "Partner not ready", 2000);
+    }
   }
   check_level_up_notify(prevLv);
   cyd_lvgl_open_modal(TAB_QUEST);
@@ -1020,6 +1191,8 @@ static void on_chat_phrase_cb(lv_event_t* e) {
   if (idx < 0 || idx >= 6) return;
   cyd_sound_treat_sent();
   cyd_net_send_packet(s_app->config, s_app->friendPet, "CHAT", CHAT_PHRASES[idx]);
+  s_app->engine.markFeatureUsed(FEAT_CHAT);
+  s_app->engine.recordAction("chat", 1);
   char msg[64];
   snprintf(msg, sizeof(msg), "Chat: %s", CHAT_PHRASES[idx]);
   cyd_lvgl_show_banner(msg, 2500);
@@ -1400,7 +1573,33 @@ static lv_obj_t* create_mini_stat_bar(lv_obj_t* parent, int x, int y, const char
   return bar;
 }
 
+// Dim placeholder for the next feature unlock ("Lv.N"), same size as a rail button
+static lv_obj_t* create_ghost_slot(lv_obj_t* parent, int x, int y, lv_obj_t** outLbl) {
+  lv_obj_t* g = lv_obj_create(parent);
+  lv_obj_set_pos(g, x, y);
+  lv_obj_set_size(g, 36, 44);
+  lv_obj_set_style_bg_opa(g, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_radius(g, 5, 0);
+  lv_obj_set_style_border_color(g, lv_color_hex(0x475569), 0);
+  lv_obj_set_style_border_width(g, 1, 0);
+  lv_obj_set_style_pad_all(g, 0, 0);
+  lv_obj_clear_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_clear_flag(g, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* l = lv_label_create(g);
+  lv_label_set_text(l, "Lv.?");
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(0x64748B), 0);
+  lv_obj_center(l);
+  lv_obj_add_flag(g, LV_OBJ_FLAG_HIDDEN);
+  if (outLbl) *outLbl = l;
+  return g;
+}
+
 void cyd_lvgl_show_main_screen(void) {
+  if (s_app && !s_app->engine.setupDone) {
+    cyd_lvgl_show_setup_wizard();
+    return;
+  }
   s_ota_bar = nullptr;
   s_main_scr = lv_obj_create(NULL);
   lv_obj_set_style_bg_color(s_main_scr, lv_color_hex(0x0B0F1A), 0);
@@ -1443,18 +1642,20 @@ void cyd_lvgl_show_main_screen(void) {
   lv_obj_clear_flag(rightRail, LV_OBJ_FLAG_SCROLLABLE);
 
   // Left Control Buttons (16x16 pixel sprites)
-  create_rail_button(leftRail, 2, 2,   TXT_FEED,  0x15803D, SPR_FEED,  on_left_btn_clicked, 1);
-  create_rail_button(leftRail, 2, 50,  TXT_PLAY,  0x1D4ED8, SPR_PLAY,  on_left_btn_clicked, 2);
-  create_rail_button(leftRail, 2, 98,  TXT_BATH,  0x0369A1, SPR_BATH,  on_left_btn_clicked, 3);
-  create_rail_button(leftRail, 2, 146, TXT_MAGIC, 0x6D28D9, SPR_MAGIC, on_left_btn_clicked, 4);
-  create_rail_button(leftRail, 2, 194, TXT_SAVE,  0xB45309, SPR_STATS, on_left_btn_clicked, 5);
+  s_left_btn[0] = create_rail_button(leftRail, 2, 2,   TXT_FEED,  0x15803D, SPR_FEED,  on_left_btn_clicked, 1);
+  s_left_btn[1] = create_rail_button(leftRail, 2, 50,  TXT_PLAY,  0x1D4ED8, SPR_PLAY,  on_left_btn_clicked, 2);
+  s_left_btn[2] = create_rail_button(leftRail, 2, 98,  TXT_BATH,  0x0369A1, SPR_BATH,  on_left_btn_clicked, 3);
+  s_left_btn[3] = create_rail_button(leftRail, 2, 146, TXT_MAGIC, 0x6D28D9, SPR_MAGIC, on_left_btn_clicked, 4);
+  s_left_btn[4] = create_rail_button(leftRail, 2, 194, TXT_SAVE,  0xB45309, SPR_STATS, on_left_btn_clicked, 5);
+  for (int k = 0; k < 5; k++) s_left_ghost[k] = create_ghost_slot(leftRail, 2, 2 + 48 * k, &s_left_ghost_lbl[k]);
 
   // Right Control Buttons
-  create_rail_button(rightRail, 2, 2,   TXT_TREAT,      0xBE185D, SPR_TREAT,    on_right_btn_clicked, 6);
-  create_rail_button(rightRail, 2, 50,  TXT_CHAT,       0x0E7490, SPR_CHAT,     on_right_btn_clicked, 7);
-  create_rail_button(rightRail, 2, 98,  TXT_MAGIC_PLUS, 0x6D28D9, SPR_MGC_PLUS, on_right_btn_clicked, 8);
-  create_rail_button(rightRail, 2, 146, TXT_QUEST,      0x15803D, SPR_QUEST,    on_right_btn_clicked, 9);
-  create_rail_button(rightRail, 2, 194, TXT_TRADE,      0xCA8A04, SPR_TRADE,    on_right_btn_clicked, 10);
+  s_right_btn[0] = create_rail_button(rightRail, 2, 2,   TXT_TREAT,      0xBE185D, SPR_TREAT,    on_right_btn_clicked, 6);
+  s_right_btn[1] = create_rail_button(rightRail, 2, 50,  TXT_CHAT,       0x0E7490, SPR_CHAT,     on_right_btn_clicked, 7);
+  s_right_btn[2] = create_rail_button(rightRail, 2, 98,  TXT_MAGIC_PLUS, 0x6D28D9, SPR_MGC_PLUS, on_right_btn_clicked, 8);
+  s_right_btn[3] = create_rail_button(rightRail, 2, 146, TXT_QUEST,      0x15803D, SPR_QUEST,    on_right_btn_clicked, 9);
+  s_right_btn[4] = create_rail_button(rightRail, 2, 194, TXT_TRADE,      0xCA8A04, SPR_TRADE,    on_right_btn_clicked, 10);
+  for (int k = 0; k < 5; k++) s_right_ghost[k] = create_ghost_slot(rightRail, 2, 2 + 48 * k, &s_right_ghost_lbl[k]);
 
   // Center Connection / OTA Trigger Dot
   s_dot_btn = lv_btn_create(s_main_scr);
@@ -1499,6 +1700,7 @@ void cyd_lvgl_show_main_screen(void) {
   lv_obj_set_pos(s_my_egg_lbl, 34, 174);
 
   lv_obj_t* ftrBtn = lv_btn_create(s_left_stage);
+  s_footer_btn = ftrBtn;
   lv_obj_set_pos(ftrBtn, 2, 212);
   lv_obj_set_size(ftrBtn, 115, 24);
   lv_obj_set_style_bg_opa(ftrBtn, LV_OPA_40, 0);
@@ -1546,6 +1748,17 @@ void cyd_lvgl_show_main_screen(void) {
   lv_obj_set_pos(s_fr_footer_lbl, 6, 218);
   lv_obj_set_style_text_font(s_fr_footer_lbl, &lv_font_montserrat_10, 0);
   lv_obj_set_style_text_color(s_fr_footer_lbl, lv_color_hex(0x67E8F9), 0);
+
+  // Hint strip: next unlock or running shared quest (names only, no emoji)
+  s_hint_lbl = lv_label_create(s_main_scr);
+  lv_obj_set_pos(s_hint_lbl, 44, 229);
+  lv_obj_set_width(s_hint_lbl, 232);
+  lv_label_set_long_mode(s_hint_lbl, LV_LABEL_LONG_CLIP);
+  lv_obj_set_style_text_font(s_hint_lbl, &lv_font_montserrat_8, 0);
+  lv_obj_set_style_text_color(s_hint_lbl, lv_color_hex(0xE2E8F0), 0);
+  lv_obj_set_style_text_align(s_hint_lbl, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_clear_flag(s_hint_lbl, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(s_hint_lbl, LV_OBJ_FLAG_HIDDEN);
 
   // Horizontal Feed Flyout Bar (Right next to Feed Button!)
   s_flyout_bar = lv_obj_create(s_main_scr);
@@ -1687,6 +1900,8 @@ lv_obj_set_style_bg_color(s_dot_btn, lv_color_hex(dotCol), 0);
   }
   lv_label_set_text_fmt(s_fr_footer_lbl, "%s [%s]", fr.deviceId, strlen(fr.linkMode) > 0 ? fr.linkMode : "OFF");
 
+  refresh_progressive_ui();
+
   // Notification banner visibility
   if (strlen(s_app->bannerMsg) > 0 && !s_app->feedFlyoutOpen) {
     lv_label_set_text(s_banner_lbl, s_app->bannerMsg);
@@ -1761,17 +1976,27 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
     {L_TAB_MAGIC, TAB_MAGIC}, {L_TAB_QUEST, TAB_QUEST}, {L_CLOSE, TAB_NONE}
   };
   for (int i = 0; i < 6; i++) {
+    bool tabLocked = false;
+    switch (items[i].t) {
+      case TAB_BAG:   tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_INVENTORY)); break;
+      case TAB_JOBS:  tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_JOBS)); break;
+      case TAB_MAGIC: tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_MAGIC)); break;
+      case TAB_QUEST: tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_DAILY_BONUS)); break;
+      default: break;
+    }
     lv_obj_t* b = lv_btn_create(nav);
     lv_obj_set_size(b, (i == 5) ? 28 : 49, 22);
-    uint32_t bg = (i == 5) ? 0x991B1B : ((tab == items[i].t) ? 0xD97706 : 0x334155);
+    uint32_t bg = (i == 5) ? 0x991B1B : (tabLocked ? 0x1F2937 : ((tab == items[i].t) ? 0xD97706 : 0x334155));
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
     lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_add_event_cb(b, on_modal_tab_switch, LV_EVENT_CLICKED, (void*)(intptr_t)items[i].t);
+    if (!tabLocked) lv_obj_add_event_cb(b, on_modal_tab_switch, LV_EVENT_CLICKED, (void*)(intptr_t)items[i].t);
     lv_obj_t* l = lv_label_create(b);
-    lv_label_set_text(l, items[i].lbl);
+    lv_label_set_text(l, tabLocked ? "--" : items[i].lbl);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
+    if (tabLocked) lv_obj_set_style_text_color(l, lv_color_hex(0x64748B), 0);
     lv_obj_center(l);
   }
+  if (tab == TAB_BAG) s_app->engine.markFeatureUsed(FEAT_INVENTORY);
 
   // Scrollable Body Area
   lv_obj_t* body = lv_obj_create(s_modal_overlay);
@@ -1984,12 +2209,52 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       lv_obj_set_style_text_font(ml, &lv_font_montserrat_10, 0);
       lv_obj_set_style_text_color(ml, lv_color_hex(dm.claimed ? 0x94A3B8 : (dm.completed ? 0x4ADE80 : 0xE2E8F0)), 0);
     }
-    add_modal_btn(body,
-                  LANG_DE ? "Koop-Quest: Spaeher-Patrouille (+35$)" : "Co-op Quest: Scout Patrol (+35$)",
-                  0x1E40AF, on_quest_action_cb, 2);
-    add_modal_btn(body,
-                  LANG_DE ? "Koop-Quest: Schatzsuche (+50$ Apfel)" : "Co-op Quest: Treasure Hunt (+50$ Apple)",
-                  0x065F46, on_quest_action_cb, 3);
+    if (eng.isFeatureUnlocked(FEAT_COOP_QUEST)) {
+      lv_obj_t* hq = lv_label_create(body);
+      lv_label_set_text(hq, LANG_DE ? "Gemeinsame Quest (beide muessen fertig werden):" : "Shared quest (both must finish):");
+      lv_obj_set_style_text_font(hq, &lv_font_montserrat_10, 0);
+      lv_obj_set_style_text_color(hq, lv_color_hex(0x38BDF8), 0);
+      const EngineCoopQuest& cq = eng.quest;
+      if (cq.status == 1 && cq.defIdx >= 0 && cq.defIdx < (int8_t)eng.rules.questCount) {
+        const EngineCoopQuestDef& d = eng.rules.quests[cq.defIdx];
+        char qn[28], qd[60];
+        sanitize_lvgl_text(PICK_RULE_NAME(d), qn, sizeof(qn));
+#if LANG_DE
+        sanitize_lvgl_text(strlen(d.desc_de) > 0 ? d.desc_de : d.desc, qd, sizeof(qd));
+#else
+        sanitize_lvgl_text(strlen(d.desc) > 0 ? d.desc : d.desc_de, qd, sizeof(qd));
+#endif
+        lv_obj_t* ql = lv_label_create(body);
+        lv_label_set_text_fmt(ql, LANG_DE ? "%s\n%s\nDu %u/%u  Partner %u/%u  Rest %um" : "%s\n%s\nYou %u/%u  Partner %u/%u  Left %um",
+                              qn, qd, (unsigned)cq.progressMe, (unsigned)cq.target,
+                              (unsigned)cq.progressPartner, (unsigned)cq.target,
+                              (unsigned)((cq.remainingSec + 59U) / 60U));
+        lv_obj_set_style_text_font(ql, &lv_font_montserrat_10, 0);
+        lv_obj_set_style_text_color(ql, lv_color_hex(0xFDE047), 0);
+      } else {
+        if (cq.status == 2 || cq.status == 3) {
+          add_modal_btn(body,
+                        cq.status == 2 ? (LANG_DE ? "Quest geschafft! OK" : "Quest done! OK")
+                                       : (LANG_DE ? "Quest abgelaufen. OK" : "Quest expired. OK"),
+                        cq.status == 2 ? 0x15803D : 0x7C2D12, on_quest_action_cb, 10);
+        }
+        if (eng.partnerLevel == 0) {
+          lv_obj_t* po = lv_label_create(body);
+          lv_label_set_text(po, LANG_DE ? "Partner offline - Quest braucht beide." : "Partner offline - quests need both.");
+          lv_obj_set_style_text_font(po, &lv_font_montserrat_10, 0);
+          lv_obj_set_style_text_color(po, lv_color_hex(0x94A3B8), 0);
+        } else if (cq.status != 2 && cq.status != 3) {
+          for (uint8_t qi = 0; qi < eng.rules.questCount; qi++) {
+            const EngineCoopQuestDef& d = eng.rules.quests[qi];
+            if (!eng.canStartCoopQuest(qi)) continue;
+            char qn[28], row[56];
+            sanitize_lvgl_text(PICK_RULE_NAME(d), qn, sizeof(qn));
+            snprintf(row, sizeof(row), "%s (+%u$ +%uXP)", qn, (unsigned)d.coins, (unsigned)d.xp);
+            add_modal_btn(body, row, 0x1E40AF, on_quest_action_cb, 20 + qi);
+          }
+        }
+      }
+    }
   } else if (tab == TAB_CHAT) {
     lv_obj_t* hdr = lv_label_create(body);
     lv_label_set_text(hdr, LANG_DE ? "Nachricht an Freund senden:" : "Send message to friend:");
@@ -2033,4 +2298,186 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       }
     }
   }
+}
+
+// ============================================================================
+// SETUP WIZARD (first start): pet name -> biome -> egg intro
+// ============================================================================
+static lv_obj_t* s_wiz_scr = nullptr;
+static lv_obj_t* s_wiz_body = nullptr;
+static lv_obj_t* s_wiz_name_lbl = nullptr;
+static char s_wiz_name[11] = "";
+static char s_wiz_biome[16] = "";
+static uint8_t s_wiz_step = 0;
+
+static void wiz_build_step(void);
+
+static void wiz_update_name_label(void) {
+  if (!s_wiz_name_lbl) return;
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%s_", s_wiz_name);
+  lv_label_set_text(s_wiz_name_lbl, buf);
+}
+
+static void on_wiz_key(lv_event_t* e) {
+  int code = (int)(intptr_t)lv_event_get_user_data(e);
+  cyd_sound_click();
+  size_t n = strlen(s_wiz_name);
+  if (code == 8) { // delete
+    if (n > 0) s_wiz_name[n - 1] = '\0';
+    wiz_update_name_label();
+  } else if (code == 13) { // OK
+    if (n == 0) strcpy(s_wiz_name, "Pet");
+    s_wiz_step = 1;
+    wiz_build_step();
+  } else if (code >= 'A' && code <= 'Z') {
+    if (n < sizeof(s_wiz_name) - 1) {
+      s_wiz_name[n] = (char)((n == 0) ? code : (code - 'A' + 'a'));
+      s_wiz_name[n + 1] = '\0';
+    }
+    wiz_update_name_label();
+  }
+}
+
+static void on_wiz_biome(lv_event_t* e) {
+  int idx = (int)(intptr_t)lv_event_get_user_data(e);
+  if (!s_app || idx < 0 || idx >= (int)s_app->engine.rules.biomeCount) return;
+  cyd_sound_click();
+  strncpy(s_wiz_biome, s_app->engine.rules.biomes[idx].id, sizeof(s_wiz_biome) - 1);
+  s_wiz_biome[sizeof(s_wiz_biome) - 1] = '\0';
+  s_wiz_step = 2;
+  wiz_build_step();
+}
+
+static void wiz_delete_async(void* obj) {
+  if (obj && obj != (void*)s_main_scr) lv_obj_del((lv_obj_t*)obj);
+}
+
+static void on_wiz_start(lv_event_t* /*e*/) {
+  if (!s_app) return;
+  cyd_sound_hatch();
+  TamagotchiCoreEngine& eng = s_app->engine;
+  TamagotchiCoreEngine::copyStr(eng.name, sizeof(eng.name), strlen(s_wiz_name) > 0 ? s_wiz_name : "Pet");
+  if (strlen(s_wiz_biome) > 0) TamagotchiCoreEngine::copyStr(eng.biome, sizeof(eng.biome), s_wiz_biome);
+  strncpy(s_app->config.trainerName, eng.name, sizeof(s_app->config.trainerName) - 1);
+  s_app->config.trainerName[sizeof(s_app->config.trainerName) - 1] = '\0';
+  strncpy(s_app->config.biome, eng.biome, sizeof(s_app->config.biome) - 1);
+  s_app->config.biome[sizeof(s_app->config.biome) - 1] = '\0';
+  eng.setupDone = true;
+  cyd_storage_save_config(s_app->config);
+  cyd_storage_save_pet(eng, s_app->recipesCrafted, s_app->jobsCompleted, s_app->spellsCast, s_app->treatsSent);
+
+  lv_obj_t* old = s_wiz_scr;
+  s_wiz_scr = nullptr;
+  s_wiz_body = nullptr;
+  s_wiz_name_lbl = nullptr;
+  cyd_lvgl_show_main_screen(); // loads the main screen (setupDone is true now)
+  if (old) lv_async_call(wiz_delete_async, old);
+}
+
+static lv_obj_t* wiz_label(lv_obj_t* parent, const char* txt, const lv_font_t* font, uint32_t col, int x, int y, int w) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_label_set_text(l, txt);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+  lv_obj_set_pos(l, x, y);
+  if (w > 0) {
+    lv_obj_set_width(l, w);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  }
+  return l;
+}
+
+static lv_obj_t* wiz_button(lv_obj_t* parent, const char* txt, int x, int y, int w, int h, uint32_t bg, lv_event_cb_t cb, int user) {
+  lv_obj_t* b = lv_btn_create(parent);
+  lv_obj_set_pos(b, x, y);
+  lv_obj_set_size(b, w, h);
+  lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+  lv_obj_set_style_pad_all(b, 0, 0);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void*)(intptr_t)user);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, txt);
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+  lv_obj_center(l);
+  return b;
+}
+
+static void wiz_build_step(void) {
+  if (!s_wiz_body || !s_app) return;
+  lv_obj_clean(s_wiz_body);
+  s_wiz_name_lbl = nullptr;
+
+  if (s_wiz_step == 0) {
+    wiz_label(s_wiz_body, LANG_DE ? "Wie heisst dein Pet?" : "Name your pet", &lv_font_montserrat_12, 0xFACC15, 8, 4, 0);
+    lv_obj_t* box = lv_obj_create(s_wiz_body);
+    lv_obj_set_pos(box, 8, 22);
+    lv_obj_set_size(box, 304, 30);
+    lv_obj_set_style_bg_color(box, lv_color_hex(0x1E293B), 0);
+    lv_obj_set_style_border_color(box, lv_color_hex(0x38BDF8), 0);
+    lv_obj_set_style_pad_all(box, 4, 0);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    s_wiz_name_lbl = lv_label_create(box);
+    lv_obj_set_style_text_font(s_wiz_name_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(s_wiz_name_lbl, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_align(s_wiz_name_lbl, LV_ALIGN_LEFT_MID, 2, 0);
+    wiz_update_name_label();
+
+    // A-Z in rows of 9 / 9 / 8 (alphabetical keeps it language neutral)
+    for (int i = 0; i < 26; i++) {
+      int row = i / 9, col = i % 9;
+      char t[2] = { (char)('A' + i), '\0' };
+      wiz_button(s_wiz_body, t, 3 + col * 35, 58 + row * 34, 33, 30, 0x334155, on_wiz_key, 'A' + i);
+    }
+    wiz_button(s_wiz_body, LANG_DE ? "LOESCH" : "DEL", 3 + 8 * 35, 58 + 2 * 34, 33, 30, 0x991B1B, on_wiz_key, 8);
+    wiz_button(s_wiz_body, "OK", 3, 58 + 3 * 34, 314, 30, 0x15803D, on_wiz_key, 13);
+  } else if (s_wiz_step == 1) {
+    wiz_label(s_wiz_body, LANG_DE ? "Waehle dein Biom" : "Choose your biome", &lv_font_montserrat_12, 0xFACC15, 8, 4, 0);
+    uint8_t n = (s_app->engine.rules.biomeCount > 4) ? 4 : s_app->engine.rules.biomeCount;
+    for (uint8_t i = 0; i < n; i++) {
+      const EngineBiomeRule& br = s_app->engine.rules.biomes[i];
+      BiomeTheme th = getBiomeTheme(br.id);
+      char nm[20];
+      sanitize_lvgl_text(PICK_RULE_NAME(br), nm, sizeof(nm));
+      lv_obj_t* t = lv_btn_create(s_wiz_body);
+      lv_obj_set_pos(t, 6 + (i % 2) * 156, 26 + (i / 2) * 104);
+      lv_obj_set_size(t, 150, 98);
+      lv_obj_set_style_bg_color(t, rgb565_to_lv(th.bgColor), 0);
+      lv_obj_set_style_border_color(t, lv_color_hex(0xFFFFFF), 0);
+      lv_obj_set_style_border_width(t, 2, 0);
+      lv_obj_add_event_cb(t, on_wiz_biome, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+      lv_obj_t* l = lv_label_create(t);
+      lv_label_set_text(l, nm);
+      lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+      lv_obj_set_style_text_color(l, rgb565_to_lv(th.textColor), 0);
+      lv_obj_center(l);
+    }
+  } else {
+    char title[40];
+    snprintf(title, sizeof(title), LANG_DE ? "Hallo %s!" : "Hello %s!", s_wiz_name);
+    wiz_label(s_wiz_body, title, &lv_font_montserrat_12, 0xFACC15, 8, 10, 304);
+    wiz_label(s_wiz_body,
+              LANG_DE ? "Dein Ei wartet schon. Tippe es an, damit es warm wird und schluepft.\n\nAm Anfang gibt es nur Fuettern und Chat. Mit jedem Level schalten sich neue Dinge frei - die Hinweisleiste unten zeigt, was als Naechstes kommt."
+                      : "Your egg is waiting. Tap it to warm it up until it hatches.\n\nYou start with just Feed and Chat. New things unlock level by level - the hint strip at the bottom shows what is next.",
+              &lv_font_montserrat_10, 0xE2E8F0, 8, 40, 304);
+    wiz_button(s_wiz_body, LANG_DE ? "LOS GEHT'S" : "START", 60, 180, 200, 40, 0x15803D, on_wiz_start, 0);
+  }
+}
+
+void cyd_lvgl_show_setup_wizard(void) {
+  if (!s_app) return;
+  s_wiz_name[0] = '\0';
+  s_wiz_biome[0] = '\0';
+  s_wiz_step = 0;
+  s_wiz_scr = lv_obj_create(NULL);
+  lv_obj_set_style_bg_color(s_wiz_scr, lv_color_hex(0x0B0F1A), 0);
+  lv_obj_clear_flag(s_wiz_scr, LV_OBJ_FLAG_SCROLLABLE);
+  s_wiz_body = lv_obj_create(s_wiz_scr);
+  lv_obj_set_pos(s_wiz_body, 0, 0);
+  lv_obj_set_size(s_wiz_body, 320, 240);
+  lv_obj_set_style_bg_opa(s_wiz_body, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(s_wiz_body, 0, 0);
+  lv_obj_set_style_pad_all(s_wiz_body, 0, 0);
+  lv_obj_clear_flag(s_wiz_body, LV_OBJ_FLAG_SCROLLABLE);
+  wiz_build_step();
+  lv_scr_load(s_wiz_scr);
 }

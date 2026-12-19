@@ -102,6 +102,37 @@ static void handle_net_packet(const NetPacket& pkt, const char* viaMode) {
     s_app.engine.coins += 20;
     s_app.engine.addXP(25);
     cyd_lvgl_show_banner(LANG_DE ? "Koop-Quest vom Freund! +20$" : "Co-op Quest from Friend! +20$", 3000);
+  } else if (strcmp(pkt.type, "COOP_QUEST_START") == 0) {
+    // text = "questId|remainingSec"
+    char qid[24] = "";
+    unsigned rem = 0;
+    const char* bar = strchr(pkt.text, '|');
+    if (bar) {
+      size_t n = (size_t)(bar - pkt.text);
+      if (n >= sizeof(qid)) n = sizeof(qid) - 1;
+      memcpy(qid, pkt.text, n);
+      qid[n] = '\0';
+      rem = (unsigned)atoi(bar + 1);
+    }
+    if (s_app.engine.receiveCoopQuestStart(qid, (uint16_t)rem)) {
+      cyd_sound_treat_received();
+      cyd_lvgl_show_banner(LANG_DE ? "Koop-Quest gestartet! Siehe QUEST" : "Co-op quest started! See QUEST", 3500);
+    }
+  } else if (strcmp(pkt.type, "COOP_QUEST_PROGRESS") == 0) {
+    // text = "questId|action"
+    char qid[24] = "";
+    const char* bar = strchr(pkt.text, '|');
+    if (bar) {
+      size_t n = (size_t)(bar - pkt.text);
+      if (n >= sizeof(qid)) n = sizeof(qid) - 1;
+      memcpy(qid, pkt.text, n);
+      qid[n] = '\0';
+      s_app.engine.receiveCoopProgress(qid, bar + 1); // completion toast comes from the main loop
+    }
+  } else if (strcmp(pkt.type, "EVENT_COOP") == 0) {
+    if (s_app.engine.receiveCoopEvent(pkt.text)) {
+      cyd_lvgl_announce_pending_event();
+    }
   } else if (strcmp(pkt.type, "TRADE") == 0) {
     cyd_sound_treat_received();
     cyd_lvgl_show_banner(LANG_DE ? "Tausch-Angebot erhalten!" : "Trade offer received!", 3000);
@@ -224,6 +255,11 @@ extern "C" void app_main(void) {
   if (hasLocalSave) {
     cyd_storage_load_pet(s_app.engine, s_app.recipesCrafted, s_app.jobsCompleted, s_app.spellsCast, s_app.treatsSent);
   }
+  if (!hasLocalSave) {
+    // Fresh device: run the setup wizard (name + biome) before the game starts
+    s_app.engine.setupDone = false;
+  }
+  s_app.engine.syncXpNextWithRules();
   s_app.lastCloudSaveEpoch = cyd_storage_load_cloud_ts();
   s_app.ambientLdr = cyd_read_ldr();
   cyd_lvgl_set_app_state(&s_app);
@@ -381,8 +417,31 @@ extern "C" void app_main(void) {
     // Core 6-second stat tick (Decoupled C++ Engine, pass elapsed seconds for poop & care-mistake timers)
     if ((now - lastTickMs) >= PET_TICK_INTERVAL_MS) {
       lastTickMs = now;
+      s_app.engine.partnerLevel = (strcmp(s_app.friendPet.linkMode, "OFF") != 0) ? s_app.friendPet.level : 0;
       s_app.engine.tick((uint16_t)(PET_TICK_INTERVAL_MS / 1000U));
       s_app.dirtyUi = true;
+    }
+
+    // Engine -> network outbox (co-op quest + co-op event messages) and event toasts
+    {
+      EngineOutMsg om;
+      while (s_app.engine.popOutbox(om)) {
+        const char* t = (om.kind == OUT_QUEST_START) ? "COOP_QUEST_START"
+                      : (om.kind == OUT_QUEST_PROGRESS) ? "COOP_QUEST_PROGRESS"
+                      : (om.kind == OUT_EVENT_COOP) ? "EVENT_COOP" : nullptr;
+        if (t) cyd_net_send_packet(s_app.config, s_app.friendPet, t, om.arg);
+      }
+      if (s_app.engine.pendingEventIdx >= 0) cyd_lvgl_announce_pending_event();
+      if (s_app.engine.quest.status == 2 && !s_app.questDoneAnnounced) {
+        s_app.questDoneAnnounced = true;
+        cyd_sound_level_up();
+        cyd_lvgl_show_banner(LANG_DE ? "Koop-Quest geschafft! Belohnung!" : "Co-op quest done! Reward!", 3500);
+      } else if (s_app.engine.quest.status == 3 && !s_app.questDoneAnnounced) {
+        s_app.questDoneAnnounced = true;
+        cyd_lvgl_show_banner(LANG_DE ? "Koop-Quest abgelaufen" : "Co-op quest expired", 3000);
+      } else if (s_app.engine.quest.status == 1) {
+        s_app.questDoneAnnounced = false;
+      }
     }
 
     // Periodic SNTP calendar week (Season) & midnight Login Streak check (30s)
