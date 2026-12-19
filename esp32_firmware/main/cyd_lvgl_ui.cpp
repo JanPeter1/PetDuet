@@ -1949,13 +1949,16 @@ void cyd_lvgl_show_banner(const char* msg, uint32_t durationMs) {
 // ============================================================================
 static lv_obj_t* add_modal_btn(lv_obj_t* parent, const char* txt, uint32_t colHex, lv_event_cb_t cb, int userInt) {
   lv_obj_t* btn = lv_btn_create(parent);
-  lv_obj_set_size(btn, 276, 30);
+  lv_obj_set_size(btn, 268, 30);
   lv_obj_set_style_bg_color(btn, lv_color_hex(colHex), 0);
+  lv_obj_set_style_pad_hor(btn, 4, 0);
   lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, (void*)(intptr_t)userInt);
   lv_obj_t* l = lv_label_create(btn);
   lv_label_set_text(l, txt);
   lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
-  lv_obj_align(l, LV_ALIGN_LEFT_MID, 4, 0);
+  lv_obj_set_width(l, 258);                          // stay inside the button
+  lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);      // "..." instead of overflowing
+  lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
   return btn;
 }
 
@@ -1987,10 +1990,11 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
   // Top Navigation Bar
   lv_obj_t* nav = lv_obj_create(s_modal_overlay);
   lv_obj_set_pos(nav, 2, 2);
-  lv_obj_set_size(nav, 294, 28);
+  lv_obj_set_size(nav, 294, 32);
   lv_obj_set_style_bg_color(nav, lv_color_hex(0x1E293B), 0);
   lv_obj_set_style_border_width(nav, 0, 0);
   lv_obj_set_style_pad_all(nav, 2, 0);
+  lv_obj_set_style_pad_column(nav, 2, 0);
   lv_obj_set_flex_flow(nav, LV_FLEX_FLOW_ROW);
   lv_obj_clear_flag(nav, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -2009,7 +2013,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       default: break;
     }
     lv_obj_t* b = lv_btn_create(nav);
-    lv_obj_set_size(b, (i == 5) ? 28 : 49, 22);
+    lv_obj_set_size(b, (i == 5) ? 36 : 46, 26);
     uint32_t bg = (i == 5) ? 0x991B1B : (tabLocked ? 0x1F2937 : ((tab == items[i].t) ? 0xD97706 : 0x334155));
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
     lv_obj_set_style_pad_all(b, 0, 0);
@@ -2024,8 +2028,8 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
 
   // Scrollable Body Area
   lv_obj_t* body = lv_obj_create(s_modal_overlay);
-  lv_obj_set_pos(body, 2, 34);
-  lv_obj_set_size(body, 294, 182);
+  lv_obj_set_pos(body, 2, 38);
+  lv_obj_set_size(body, 294, 178);
   lv_obj_set_style_bg_color(body, lv_color_hex(0x0B1120), 0);
   lv_obj_set_style_border_width(body, 0, 0);
   lv_obj_set_style_pad_all(body, 6, 0);
@@ -2086,6 +2090,9 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       strlen(eng.equippedHead) > 0 ? eng.equippedHead : "-",
       jobTxt, cloudTxt, rulesVer, FIRMWARE_VERSION);
     lv_obj_set_style_text_color(lbl, lv_color_hex(0xE2E8F0), 0);
+    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_10, 0);
+    lv_obj_set_width(lbl, 268);
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
 
     if (strcmp(eng.phase, "Egg") != 0) {
       add_modal_btn(body, eng.isSleeping ? L_BTN_SLEEP_OFF : L_BTN_SLEEP_ON,
