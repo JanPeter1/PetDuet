@@ -1970,6 +1970,33 @@ static lv_obj_t* add_modal_btn(lv_obj_t* parent, const char* txt, uint32_t colHe
   return btn;
 }
 
+// One stat row: label, colored bar, value (mirrors the simulator's stat bars)
+static void add_stat_row(lv_obj_t* parent, const char* label, int value, int maxValue, uint32_t colHex) {
+  lv_obj_t* row = lv_obj_create(parent);
+  lv_obj_set_size(row, 268, 16);
+  lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_set_style_pad_all(row, 0, 0);
+  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* l = lv_label_create(row);
+  lv_label_set_text(l, label);
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(0xCBD5E1), 0);
+  lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_t* bar = lv_bar_create(row);
+  lv_obj_set_size(bar, 150, 8);
+  lv_obj_align(bar, LV_ALIGN_LEFT_MID, 50, 0);
+  lv_bar_set_range(bar, 0, maxValue > 0 ? maxValue : 100);
+  lv_bar_set_value(bar, value < 0 ? 0 : (value > maxValue ? maxValue : value), LV_ANIM_OFF);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(0x1E293B), LV_PART_MAIN);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(colHex), LV_PART_INDICATOR);
+  lv_obj_t* v = lv_label_create(row);
+  lv_label_set_text_fmt(v, "%d/%d", value, maxValue);
+  lv_obj_set_style_text_font(v, &lv_font_montserrat_10, 0);
+  lv_obj_set_style_text_color(v, lv_color_hex(0xE2E8F0), 0);
+  lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
+}
+
 // Two-line card: title (what it is) + detail (what it does). Mirrors the simulator's info rows.
 static lv_obj_t* add_modal_card(lv_obj_t* parent, const char* title, const char* detail, uint32_t colHex, lv_event_cb_t cb, int userInt) {
   lv_obj_t* btn = lv_btn_create(parent);
@@ -2176,18 +2203,27 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       snprintf(cloudTxt, sizeof(cloudTxt), "%s", L_CLD_NONE);
     }
 
+    // Header line + stat bars (like the simulator's stats tab)
+    lv_obj_t* hdr = lv_label_create(body);
+    lv_label_set_text_fmt(hdr, "%s  Lv.%u %s/%s  $%u  %s",
+                          petSafeName, (unsigned)eng.level, eng.phase, eng.evoBranch, (unsigned)eng.coins, linkLbl);
+    lv_obj_set_style_text_font(hdr, &lv_font_montserrat_10, 0);
+    lv_obj_set_style_text_color(hdr, lv_color_hex(0xFDE047), 0);
+    lv_obj_set_width(hdr, 268);
+    lv_label_set_long_mode(hdr, LV_LABEL_LONG_DOT);
+    add_stat_row(body, "XP", eng.xp, eng.xpNext > 0 ? eng.xpNext : 100, 0xA78BFA);
+    add_stat_row(body, "HP", eng.stats.health, 100, 0xF43F5E);
+    add_stat_row(body, LANG_DE ? "Satt" : "Food", eng.stats.hunger, 100, 0xF59E0B);
+    add_stat_row(body, LANG_DE ? "Freude" : "Happy", eng.stats.happiness, 100, 0xEC4899);
+    add_stat_row(body, LANG_DE ? "Energie" : "Energy", eng.stats.energy, 100, 0xFACC15);
+    add_stat_row(body, LANG_DE ? "Hygiene" : "Clean", eng.stats.hygiene, 100, 0x2DD4BF);
+    add_stat_row(body, "Mana", eng.stats.mana, eng.getEffectiveMaxMana() > 0 ? eng.getEffectiveMaxMana() : 100, 0xC084FC);
+
     lv_obj_t* lbl = lv_label_create(body);
     lv_label_set_text_fmt(lbl,
-      "%s (Lv.%u %s/%s) | $%u | %s\n"
-      "HP:%u%% %s:%u%% EN:%u%% SA:%u%%\n"
-      "%s:%u%% MP:%u/%u | CM:%u Poop:%u\n"
-      "%s: %s | %s: %uT | LDR:%u\n"
+      "CM:%u Poop:%u | %s: %s | %s: %uT | LDR:%u\n"
       "Head:%s\n%s\n%s\nRules:v%s FW:v%s",
-      petSafeName, (unsigned)eng.level, eng.phase, eng.evoBranch, (unsigned)eng.coins, linkLbl,
-      (unsigned)eng.stats.health, LANG_DE ? "Satt" : "Food", (unsigned)eng.stats.hunger,
-      (unsigned)eng.stats.energy, (unsigned)eng.stats.hygiene,
-      LANG_DE ? "Fr" : "Hap", (unsigned)eng.stats.happiness, (unsigned)eng.stats.mana,
-      (unsigned)eng.getEffectiveMaxMana(), (unsigned)eng.careMistakes, (unsigned)eng.poopCount,
+      (unsigned)eng.careMistakes, (unsigned)eng.poopCount,
       LANG_DE ? "Saison" : "Season", seasonLbl, LANG_DE ? "Schutz" : "Shield",
       (unsigned)eng.satietyTicks, (unsigned)s_app->ambientLdr,
       strlen(eng.equippedHead) > 0 ? eng.equippedHead : "-",
