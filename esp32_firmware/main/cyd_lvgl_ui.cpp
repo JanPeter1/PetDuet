@@ -95,6 +95,8 @@ static void sanitize_lvgl_text(const char* src, char* dst, size_t maxLen) {
   #define TXT_BANNER_CUDDLED         "Gestreichelt! +5"
   #define L_TAB_STAT   "Stat"
   #define L_TAB_BAG    "Tasche"
+  #define L_TAB_COOK   "Kochen"
+  #define L_TAB_SHOP   "Shop"
   #define L_TAB_JOBS   "Berufe"
   #define L_TAB_MAGIC  "Magie"
   #define L_TAB_QUEST  "Quest"
@@ -142,6 +144,8 @@ static void sanitize_lvgl_text(const char* src, char* dst, size_t maxLen) {
   #define TXT_BANNER_CUDDLED         "Pet Cuddled! +5"
   #define L_TAB_STAT   "Status"
   #define L_TAB_BAG    "Bag"
+  #define L_TAB_COOK   "Cook"
+  #define L_TAB_SHOP   "Shop"
   #define L_TAB_JOBS   "Jobs"
   #define L_TAB_MAGIC  "Magic"
   #define L_TAB_QUEST  "Quest"
@@ -1049,7 +1053,10 @@ static void on_bag_action_cb(lv_event_t* e) {
     }
   }
   check_level_up_notify(prevLv);
-  cyd_lvgl_open_modal(TAB_BAG);
+  // stay on the tab the action came from (Bag, Shop or Cook)
+  SubModalTab backTab = s_app->activeModal;
+  if (backTab != TAB_BAG && backTab != TAB_SHOP && backTab != TAB_COOK) backTab = TAB_BAG;
+  cyd_lvgl_open_modal(backTab);
   cyd_lvgl_refresh_main_screen();
 }
 
@@ -2006,6 +2013,20 @@ static void append_txt(char* dst, size_t cap, const char* fmt, ...) {
   va_end(ap);
 }
 
+static void format_effects(uint8_t hunger, uint8_t health, uint8_t happy, uint8_t energy, uint8_t mana,
+                           uint8_t satiety, uint8_t sickPct, bool cure, char* out, size_t cap) {
+  out[0] = '\0';
+  if (hunger) append_txt(out, cap, "+%u%s ", (unsigned)hunger, LANG_DE ? "Satt" : "FD");
+  if (health) append_txt(out, cap, "+%uHP ", (unsigned)health);
+  if (happy) append_txt(out, cap, "+%u%s ", (unsigned)happy, LANG_DE ? "Fr" : "Hap");
+  if (energy) append_txt(out, cap, "+%uEN ", (unsigned)energy);
+  if (mana) append_txt(out, cap, "+%uMP ", (unsigned)mana);
+  if (satiety) append_txt(out, cap, "%s%u ", LANG_DE ? "Schutz " : "Shield ", (unsigned)satiety);
+  if (cure) append_txt(out, cap, "%s ", LANG_DE ? "Heilt" : "Cures");
+  if (sickPct) append_txt(out, cap, "%u%% %s ", (unsigned)sickPct, LANG_DE ? "krank" : "sick");
+  if (out[0] == '\0') append_txt(out, cap, "-");
+}
+
 static void format_spell_detail(const EngineSpell& sp, char* out, size_t cap) {
   out[0] = '\0';
   if (sp.cleanPoop) append_txt(out, cap, "%s ", LANG_DE ? "Kot weg" : "Clean");
@@ -2078,32 +2099,35 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
   lv_obj_clear_flag(nav, LV_OBJ_FLAG_SCROLLABLE);
 
   struct NavItem { const char* lbl; SubModalTab t; };
-  const NavItem items[6] = {
-    {L_TAB_STAT, TAB_STATUS}, {L_TAB_BAG, TAB_BAG}, {L_TAB_JOBS, TAB_JOBS},
-    {L_TAB_MAGIC, TAB_MAGIC}, {L_TAB_QUEST, TAB_QUEST}, {L_CLOSE, TAB_NONE}
+  const NavItem items[8] = {
+    {L_TAB_STAT, TAB_STATUS}, {L_TAB_BAG, TAB_BAG}, {L_TAB_SHOP, TAB_SHOP}, {L_TAB_COOK, TAB_COOK},
+    {L_TAB_JOBS, TAB_JOBS}, {L_TAB_MAGIC, TAB_MAGIC}, {L_TAB_QUEST, TAB_QUEST}, {L_CLOSE, TAB_NONE}
   };
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 8; i++) {
     bool tabLocked = false;
     switch (items[i].t) {
       case TAB_BAG:   tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_INVENTORY)); break;
+      case TAB_SHOP:  tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_SHOP)); break;
+      case TAB_COOK:  tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_COOK)); break;
       case TAB_JOBS:  tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_JOBS)); break;
       case TAB_MAGIC: tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_MAGIC)); break;
       case TAB_QUEST: tabLocked = !(s_app->engine.isFeatureUnlocked(FEAT_DAILY_BONUS)); break;
       default: break;
     }
     lv_obj_t* b = lv_btn_create(nav);
-    lv_obj_set_size(b, (i == 5) ? 36 : 46, 26);
-    uint32_t bg = (i == 5) ? 0x991B1B : (tabLocked ? 0x1F2937 : ((tab == items[i].t) ? 0xD97706 : 0x334155));
+    lv_obj_set_size(b, (i == 7) ? 26 : 34, 26);
+    uint32_t bg = (i == 7) ? 0x991B1B : (tabLocked ? 0x1F2937 : ((tab == items[i].t) ? 0xD97706 : 0x334155));
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
     lv_obj_set_style_pad_all(b, 0, 0);
     if (!tabLocked) lv_obj_add_event_cb(b, on_modal_tab_switch, LV_EVENT_CLICKED, (void*)(intptr_t)items[i].t);
     lv_obj_t* l = lv_label_create(b);
     lv_label_set_text(l, tabLocked ? "--" : items[i].lbl);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_8, 0);
     if (tabLocked) lv_obj_set_style_text_color(l, lv_color_hex(0x64748B), 0);
     lv_obj_center(l);
   }
   if (tab == TAB_BAG) s_app->engine.markFeatureUsed(FEAT_INVENTORY);
+  if (tab == TAB_SHOP) s_app->engine.markFeatureUsed(FEAT_SHOP);
 
   // Scrollable Body Area
   lv_obj_t* body = lv_obj_create(s_modal_overlay);
@@ -2182,71 +2206,99 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       add_modal_btn(body, L_BTN_CLOUD_LOAD, 0x1E40AF, on_load_cloud_cb, 0);
     }
   } else if (tab == TAB_BAG) {
+    lv_obj_t* hb = lv_label_create(body);
+    char headName[28];
+    sanitize_lvgl_text(strlen(eng.equippedHead) > 0 ? eng.equippedHead : "-", headName, sizeof(headName));
+    lv_label_set_text_fmt(hb, LANG_DE ? "Tasche: %u | $%u | Kopf: %s" : "Bag: %u | $%u | Head: %s",
+                          (unsigned)eng.inventoryCount, (unsigned)eng.coins, headName);
+    lv_obj_set_style_text_font(hb, &lv_font_montserrat_10, 0);
+    lv_obj_set_style_text_color(hb, lv_color_hex(0xFDE047), 0);
+    if (eng.inventoryCount == 0) {
+      lv_obj_t* eb = lv_label_create(body);
+      lv_label_set_text(eb, LANG_DE ? "Leer. Berufe und Shop fuellen die Tasche." : "Empty. Jobs and the shop fill the bag.");
+      lv_obj_set_style_text_font(eb, &lv_font_montserrat_10, 0);
+      lv_obj_set_style_text_color(eb, lv_color_hex(0x94A3B8), 0);
+    }
     for (uint8_t i = 0; i < eng.inventoryCount; i++) {
       const EngineInventorySlot& sl = eng.inventory[i];
-      char safeName[28], rowTxt[64];
+      char safeName[28], rowTxt[64], detail[80];
       sanitize_lvgl_text(PICK_RULE_NAME(sl), safeName, sizeof(safeName));
       const char* tag = L_TAG_MAT;
       uint32_t col = 0x334155;
       if (sl.category == 0) {
         tag = L_TAG_FOOD;
         col = 0x065F46;
+        format_effects(sl.hungerGain, sl.healthGain, sl.happyGain, sl.energyGain, 0, sl.satietyTicks, sl.sickChancePct, sl.cureSickness, detail, sizeof(detail));
       } else if (sl.category == 2) {
         tag = L_TAG_USE;
         col = 0x9F1239;
+        format_effects(sl.hungerGain, sl.healthGain, sl.happyGain, sl.energyGain, 0, sl.satietyTicks, sl.sickChancePct, sl.cureSickness, detail, sizeof(detail));
       } else if (sl.category == 3) {
         bool equipped = (strcmp(eng.equippedHead, sl.id) == 0);
         tag = equipped ? L_TAG_EQUIPPED : L_TAG_EQUIP;
         col = equipped ? 0x6D28D9 : 0x4338CA;
+        snprintf(detail, sizeof(detail), "%s", equipped ? (LANG_DE ? "Tippen: ausziehen" : "Tap: take off") : (LANG_DE ? "Tippen: anziehen (Kopf)" : "Tap: wear (head)"));
+      } else {
+        snprintf(detail, sizeof(detail), "%s", LANG_DE ? "Material fuer Rezepte" : "Crafting material");
       }
-      snprintf(rowTxt, sizeof(rowTxt), "%s x%u %s", safeName, sl.quantity, tag);
-      add_modal_btn(body, rowTxt, col, on_bag_action_cb, (int)i);
+      snprintf(rowTxt, sizeof(rowTxt), "%s x%u %s", safeName, (unsigned)sl.quantity, tag);
+      add_modal_card(body, rowTxt, detail, col, on_bag_action_cb, (int)i);
     }
+  } else if (tab == TAB_COOK) {
+    lv_obj_t* hc = lv_label_create(body);
+    lv_label_set_text(hc, LANG_DE ? "Rezepte (Zutaten aus der Tasche):" : "Recipes (ingredients from your bag):");
+    lv_obj_set_style_text_font(hc, &lv_font_montserrat_10, 0);
+    lv_obj_set_style_text_color(hc, lv_color_hex(0xFDBA74), 0);
     for (uint8_t r = 0; r < eng.rules.recipeCount; r++) {
       const EngineRecipe& rec = eng.rules.recipes[r];
       char rName[28], rowTxt[64], detail[96];
       sanitize_lvgl_text(PICK_RULE_NAME(rec), rName, sizeof(rName));
-      snprintf(rowTxt, sizeof(rowTxt), "%s: %s (Lv%u)", LANG_DE ? "Kochen" : "Cook", rName, (unsigned)rec.minLevel);
+      snprintf(rowTxt, sizeof(rowTxt), "%s (Lv%u)", rName, (unsigned)rec.minLevel);
       format_recipe_detail(rec, detail, sizeof(detail));
-      uint32_t col = (eng.level >= rec.minLevel) ? 0x7C2D12 : 0x451A03;
+      uint32_t col = (eng.level >= rec.minLevel) ? 0x7C2D12 : 0x334155;
       add_modal_card(body, rowTxt, detail, col, on_bag_action_cb, 100 + (int)r);
     }
+  } else if (tab == TAB_SHOP) {
+    lv_obj_t* hs = lv_label_create(body);
+    lv_label_set_text_fmt(hs, LANG_DE ? "Shop - Deine Coins: $%u" : "Shop - Your coins: $%u", (unsigned)eng.coins);
+    lv_obj_set_style_text_font(hs, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(hs, lv_color_hex(0xFCD34D), 0);
     for (uint8_t s = 0; s < eng.rules.shopItemCount; s++) {
       const EngineShopItem& sh = eng.rules.shopItems[s];
       if (sh.category > 3) continue; // Food, Material, Potion & Accessories
-      char sName[28], rowTxt[64];
+      char sName[28], rowTxt[64], eff[64], detail[96];
       sanitize_lvgl_text(PICK_RULE_NAME(sh), sName, sizeof(sName));
-      snprintf(rowTxt, sizeof(rowTxt), "Shop: %s ($%u, Lv%u)", sName, (unsigned)sh.cost, (unsigned)sh.minLevel);
-      uint32_t col = (eng.coins >= sh.cost && eng.level >= sh.minLevel) ? 0x854D0E : 0x422006;
-      add_modal_btn(body, rowTxt, col, on_bag_action_cb, 200 + (int)s);
+      bool locked = eng.level < sh.minLevel;
+      if (locked) snprintf(rowTxt, sizeof(rowTxt), "%s - Lv%u", sName, (unsigned)sh.minLevel);
+      else snprintf(rowTxt, sizeof(rowTxt), "%s - $%u", sName, (unsigned)sh.cost);
+      format_effects(sh.hungerGain, sh.healthGain, sh.happyGain, sh.energyGain, sh.manaGain, sh.satietyTicks, sh.sickChancePct, sh.cureSickness, eff, sizeof(eff));
+      if (sh.category == 3) snprintf(eff, sizeof(eff), "%s", LANG_DE ? "Accessoire" : "Accessory");
+      else if (sh.category == 1) snprintf(eff, sizeof(eff), "%s", LANG_DE ? "Material" : "Material");
+      snprintf(detail, sizeof(detail), "%s%u | %s", LANG_DE ? "Besitz x" : "Owned x", (unsigned)eng.getItemQuantity(sh.id), eff);
+      uint32_t col = locked ? 0x334155 : (eng.coins >= sh.cost ? 0x854D0E : 0x422006);
+      add_modal_card(body, rowTxt, detail, col, on_bag_action_cb, 200 + (int)s);
     }
     for (uint8_t sr = 0; sr < eng.rules.shopRecipeCount; sr++) {
       const EngineShopRecipe& rec = eng.rules.shopRecipes[sr];
       char rName[24], rowTxt[64];
       sanitize_lvgl_text(PICK_RULE_NAME(rec), rName, sizeof(rName));
       bool owned = eng.isRecipePurchased(rec.id);
-      snprintf(rowTxt, sizeof(rowTxt), "%s: %s %s",
-               LANG_DE ? "Rezept" : "Blueprint", rName, owned ? "[OK]" : "");
-      if (!owned) {
-        snprintf(rowTxt, sizeof(rowTxt), "%s: %s ($%u, Lv%u)",
-                 LANG_DE ? "Rezept" : "Blueprint", rName, (unsigned)rec.cost, (unsigned)rec.minLevel);
-      }
+      if (owned) snprintf(rowTxt, sizeof(rowTxt), "%s: %s [OK]", LANG_DE ? "Rezept" : "Blueprint", rName);
+      else if (eng.level < rec.minLevel) snprintf(rowTxt, sizeof(rowTxt), "%s: %s - Lv%u", LANG_DE ? "Rezept" : "Blueprint", rName, (unsigned)rec.minLevel);
+      else snprintf(rowTxt, sizeof(rowTxt), "%s: %s - $%u", LANG_DE ? "Rezept" : "Blueprint", rName, (unsigned)rec.cost);
       uint32_t col = owned ? 0x334155 : ((eng.coins >= rec.cost && eng.level >= rec.minLevel) ? 0x9A3412 : 0x451A03);
-      add_modal_btn(body, rowTxt, col, on_bag_action_cb, 300 + (int)sr);
+      add_modal_card(body, rowTxt, LANG_DE ? "Schaltet ein Koch-Rezept frei (+30XP)" : "Unlocks a cooking recipe (+30XP)", col, on_bag_action_cb, 300 + (int)sr);
     }
     for (uint8_t ss = 0; ss < eng.rules.shopSpellCount; ss++) {
       const EngineShopSpell& sp = eng.rules.shopSpells[ss];
       char spName[24], rowTxt[64];
       sanitize_lvgl_text(PICK_RULE_NAME(sp), spName, sizeof(spName));
       bool owned = eng.isSpellPurchased(sp.id);
-      if (owned) {
-        snprintf(rowTxt, sizeof(rowTxt), "%s: %s [OK]", LANG_DE ? "Buch" : "Tome", spName);
-      } else {
-        snprintf(rowTxt, sizeof(rowTxt), "%s: %s ($%u, Lv%u)",
-                 LANG_DE ? "Buch" : "Tome", spName, (unsigned)sp.cost, (unsigned)sp.minLevel);
-      }
+      if (owned) snprintf(rowTxt, sizeof(rowTxt), "%s: %s [OK]", LANG_DE ? "Buch" : "Tome", spName);
+      else if (eng.level < sp.minLevel) snprintf(rowTxt, sizeof(rowTxt), "%s: %s - Lv%u", LANG_DE ? "Buch" : "Tome", spName, (unsigned)sp.minLevel);
+      else snprintf(rowTxt, sizeof(rowTxt), "%s: %s - $%u", LANG_DE ? "Buch" : "Tome", spName, (unsigned)sp.cost);
       uint32_t col = owned ? 0x334155 : ((eng.coins >= sp.cost && eng.level >= sp.minLevel) ? 0x581C87 : 0x2E1065);
-      add_modal_btn(body, rowTxt, col, on_bag_action_cb, 400 + (int)ss);
+      add_modal_card(body, rowTxt, LANG_DE ? "Schaltet einen Zauber frei (+45XP)" : "Unlocks a spell (+45XP)", col, on_bag_action_cb, 400 + (int)ss);
     }
   } else if (tab == TAB_JOBS) {
     if (s_app->activeJob.running) {

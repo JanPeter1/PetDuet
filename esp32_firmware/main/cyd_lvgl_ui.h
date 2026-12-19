@@ -23,7 +23,9 @@ enum SubModalTab {
   TAB_MAGIC,
   TAB_QUEST,
   TAB_CHAT,
-  TAB_TRADE
+  TAB_TRADE,
+  TAB_COOK,
+  TAB_SHOP
 };
 
 struct ActiveJobState {
