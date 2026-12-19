@@ -282,6 +282,8 @@ Co-op events require the `coop_events` unlock and **both** pets to reach the eve
 | WebSocket messages `COOP_QUEST_START` (`questId\|remainingSec`), `COOP_QUEST_PROGRESS` (`questId\|action`), `EVENT_COOP` (event id) | done in firmware; the PHP relay forwards any type unchanged, no server change needed |
 | Persistence: NVS `pet_setup`, `pet_seen`; cloud save fields `setupDone`, `seenFeatures` | done (saves without the key count as "setup done") |
 
+**Cooldowns & job length (rules.json v1.2.1):** the new `cooldowns` section (`feed` 30 s, `play` 45 s, `bath` 60 s, `treat` 60 s; 0 = off) blocks repeating a care action per device. Feeding from the bag and the free basic meal share the `feed` cooldown. A blocked action gives no reward and shows "Wait Ns"; the button is dimmed and shows the seconds left. Jobs now take 5 / 10 / 15 / 30 minutes (`duration_seconds` 300 / 600 / 900 / 1800); rewards are unchanged. C++: `EngineCooldown`, `cooldownReady/cooldownRemaining/tryUseCooldown`, counted down in `tick()`. Web: `progression.cooldowns`, `tryUseCooldown` in `App.tsx`.
+
 **Size budget:** the firmware downloads `rules.json` into a 36 864-byte buffer (`cyd_net.cpp`). The file is now about 34 KB (was 24 KB), so only ~8 % headroom is left. Before adding more content, raise the buffer or serve a minified file (≈ 24 KB).
 
 ---

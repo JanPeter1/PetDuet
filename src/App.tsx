@@ -50,6 +50,7 @@ import {
   getAvailableCoopQuests,
   getCoopQuestDef,
   getNewUnlocks,
+  CooldownKind,
   getProgression,
   recordCoopProgress,
   rollRandomEvent,
@@ -559,6 +560,47 @@ export default function App() {
   };
 
   // Inventory-Gated Feed Handler (CYD #1 or CYD #2)
+  // ---- Cooldowns (rules.json "cooldowns"): care actions can not be spammed ----
+  const cooldownUntilRef = useRef<Record<'dev1' | 'dev2', Partial<Record<CooldownKind, number>>>>({ dev1: {}, dev2: {} });
+  const [cooldownTick, setCooldownTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const any = (['dev1', 'dev2'] as const).some((d) =>
+        Object.values(cooldownUntilRef.current[d]).some((until) => (until ?? 0) > now - 1000)
+      );
+      if (any) setCooldownTick((n) => n + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const getCooldownLeft = (device: 'dev1' | 'dev2', _tick?: number): Partial<Record<CooldownKind, number>> => {
+    const now = Date.now();
+    const out: Partial<Record<CooldownKind, number>> = {};
+    (['feed', 'play', 'bath', 'treat'] as CooldownKind[]).forEach((k) => {
+      const left = Math.ceil(((cooldownUntilRef.current[device][k] ?? 0) - now) / 1000);
+      if (left > 0) out[k] = left;
+    });
+    return out;
+  };
+
+  // Returns true (and starts the cooldown) if the action may run now; otherwise notifies and returns false.
+  const tryUseCooldown = (device: 'dev1' | 'dev2', kind: CooldownKind): boolean => {
+    const left = getCooldownLeft(device)[kind] ?? 0;
+    if (left > 0) {
+      cydAudio.warning();
+      const notify = device === 'dev1' ? triggerNotificationDev1 : triggerNotificationDev2;
+      notify(t.cooldownWait.replace('{n}', String(left)));
+      return false;
+    }
+    const secs = getProgression().cooldowns[kind] ?? 0;
+    if (secs > 0) {
+      cooldownUntilRef.current[device][kind] = Date.now() + secs * 1000;
+      setCooldownTick((n) => n + 1);
+    }
+    return true;
+  };
+
   const handleFeedWithItem = (device: 'dev1' | 'dev2', itemId: string) => {
     const targetPet = device === 'dev1' ? dev1Pet : dev2Pet;
     const setTargetPet = device === 'dev1' ? setDev1Pet : setDev2Pet;
@@ -574,6 +616,7 @@ export default function App() {
       notify(t.emptyFoodMsg);
       return;
     }
+    if (!tryUseCooldown(device, 'feed')) return;
 
     const rolledSick = Boolean(
       foodItem.sickChance && foodItem.sickChance > 0 && Math.random() < foodItem.sickChance
@@ -864,6 +907,7 @@ export default function App() {
           triggerNotificationDev1(t.notHungry);
           break;
         }
+        if (!tryUseCooldown('dev1', 'feed')) break;
         cydAudio.munch();
         setDev1Pet((prev) => ({
           ...prev,
@@ -881,6 +925,7 @@ export default function App() {
       }
 
       case 'play': {
+        if (!tryUseCooldown('dev1', 'play')) break;
         cydAudio.play();
         setDev1Pet((prev) => ({
           ...prev,
@@ -899,6 +944,7 @@ export default function App() {
       }
 
       case 'bath': {
+        if (!tryUseCooldown('dev1', 'bath')) break;
         cydAudio.clean();
         setDev1Pet((prev) => ({
           ...prev,
@@ -978,6 +1024,7 @@ export default function App() {
 
       // --- REMOTE FRIEND INTERACTIONS (DIRECT SOCKET TRANSMISSION) ---
       case 'send_treat': {
+        if (!tryUseCooldown('dev1', 'treat')) break;
         cydAudio.treatSend();
         setActivePacket({ from: 'DEV1', type: 'TREAT', label: '🍖 TREAT' });
         triggerNotificationDev1(t.notifTreatSent);
@@ -1167,6 +1214,7 @@ export default function App() {
       }
 
       case 'send_treat': {
+        if (!tryUseCooldown('dev2', 'treat')) break;
         cydAudio.treatSend();
         setActivePacket({ from: 'DEV2', type: 'TREAT', label: '🍖 TREAT' });
         triggerNotificationDev2('Sending treat to CYD #1...');
@@ -1226,6 +1274,7 @@ export default function App() {
           triggerNotificationDev2(t.notHungry);
           break;
         }
+        if (!tryUseCooldown('dev2', 'feed')) break;
         cydAudio.munch();
         setDev2Pet((prev) => ({
           ...prev,
@@ -1240,6 +1289,7 @@ export default function App() {
       }
 
       case 'play': {
+        if (!tryUseCooldown('dev2', 'play')) break;
         cydAudio.play();
         setDev2Pet((prev) => ({
           ...prev,
@@ -1255,6 +1305,7 @@ export default function App() {
       }
 
       case 'bath': {
+        if (!tryUseCooldown('dev2', 'bath')) break;
         cydAudio.clean();
         setDev2Pet((prev) => ({
           ...prev,
@@ -1477,8 +1528,8 @@ export default function App() {
     const jobTitle = language === 'de' ? (job.title_de || job.title) : job.title;
     triggerNotificationDev1(
       language === 'de'
-        ? `Beruf gestartet: ${jobTitle} (${job.durationSeconds}s) ⛏️`
-        : `Dispatched to ${jobTitle} (${job.durationSeconds}s)! ⛏️`
+        ? `Beruf gestartet: ${jobTitle} (${Math.round(job.durationSeconds / 60)} min) ⛏️`
+        : `Dispatched to ${jobTitle} (${Math.round(job.durationSeconds / 60)} min)! ⛏️`
     );
   };
 
@@ -2071,6 +2122,8 @@ export default function App() {
             onDev2Action={handleDev2Action}
             onDev1Setup={handleSetupComplete}
             coopQuest={coopQuest}
+            dev1Cooldowns={getCooldownLeft('dev1', cooldownTick)}
+            dev2Cooldowns={getCooldownLeft('dev2', cooldownTick)}
             onDev1FeedItem={(itemId) => handleFeedWithItem('dev1', itemId)}
             onDev2FeedItem={(itemId) => handleFeedWithItem('dev2', itemId)}
             onOpenShop={() => {

@@ -226,6 +226,8 @@ static const char* const ENGINE_FEATURE_IDS[FEAT_COUNT] = {
   "coop_events", "dual_spell", "evolution"
 };
 
+enum EngineCooldown : uint8_t { CD_FEED = 0, CD_PLAY, CD_BATH, CD_TREAT, CD_COUNT };
+
 enum EngineCoopAction : uint8_t { COOP_FEED = 0, COOP_PLAY, COOP_BATH, COOP_SEND_TREAT, COOP_CHAT, COOP_ACTION_COUNT };
 
 static const char* const ENGINE_COOP_ACTION_IDS[COOP_ACTION_COUNT] = { "feed", "play", "bath", "send_treat", "chat" };
@@ -337,6 +339,9 @@ struct EngineRules {
   uint8_t shopRecipeCount       = 0;
   EngineShopSpell shopSpells[6];
   uint8_t shopSpellCount        = 0;
+
+  // Cooldowns in seconds per care action (0 = none, legacy rules behave as before)
+  uint16_t cooldownSec[CD_COUNT] = {0, 0, 0, 0};
 
   // Progression (all defaults = "nothing locked", so legacy rules behave as before)
   bool progressionActive        = false;
@@ -594,6 +599,7 @@ public:
   int8_t pendingEventIdx      = -1;     // UI pops this to show a toast
   bool pendingEventCoop       = false;
   EngineCoopQuest quest;
+  uint16_t cooldownLeft[CD_COUNT] = {0, 0, 0, 0}; // seconds until the action is available again
   EngineOutMsg outbox[4];
   uint8_t outHead = 0, outCount = 0;
 
@@ -796,7 +802,7 @@ public:
     copyStr(rules.jobs[0].name_de, 28, "Kraeuter- & Apfelsammler");
     rules.jobs[0].minLevel = 1;
     rules.jobs[0].energyCost = 15;
-    rules.jobs[0].durationSec = 60;
+    rules.jobs[0].durationSec = 300;
     rules.jobs[0].xpReward = 25;
     rules.jobs[0].coinReward = 15;
     copyStr(rules.jobs[0].matRewardId, 20, "mat_herb");
@@ -810,7 +816,7 @@ public:
     copyStr(rules.jobs[1].name_de, 28, "Dorfwache & Bote");
     rules.jobs[1].minLevel = 2;
     rules.jobs[1].energyCost = 20;
-    rules.jobs[1].durationSec = 120;
+    rules.jobs[1].durationSec = 600;
     rules.jobs[1].xpReward = 50;
     rules.jobs[1].coinReward = 30;
     copyStr(rules.jobs[1].matRewardId, 20, "mat_meat");
@@ -824,7 +830,7 @@ public:
     copyStr(rules.jobs[2].name_de, 28, "Kristall- & Pilzsammler");
     rules.jobs[2].minLevel = 3;
     rules.jobs[2].energyCost = 30;
-    rules.jobs[2].durationSec = 180;
+    rules.jobs[2].durationSec = 900;
     rules.jobs[2].xpReward = 90;
     rules.jobs[2].coinReward = 55;
     copyStr(rules.jobs[2].matRewardId, 20, "mat_sunstone");
@@ -840,7 +846,7 @@ public:
     copyStr(rules.jobs[3].name_de, 28, "Hof-Alchemist");
     rules.jobs[3].minLevel = 5;
     rules.jobs[3].energyCost = 35;
-    rules.jobs[3].durationSec = 300;
+    rules.jobs[3].durationSec = 1800;
     rules.jobs[3].xpReward = 150;
     rules.jobs[3].coinReward = 90;
     copyStr(rules.jobs[3].matRewardId, 20, "mat_kelp");
@@ -1523,6 +1529,16 @@ public:
           }
         });
         syncMissionsFromRules();
+      } else if (std::strcmp(key, "cooldowns") == 0) {
+        c.eachObjectEntry([&](const char* ck, EngineJsonCursor& cc) {
+          double cv = 0;
+          if (!cc.readDouble(cv)) return;
+          uint16_t v = (uint16_t)engineClamp((int)cv, 0, 3600);
+          if (std::strcmp(ck, "feed") == 0) rules.cooldownSec[CD_FEED] = v;
+          else if (std::strcmp(ck, "play") == 0) rules.cooldownSec[CD_PLAY] = v;
+          else if (std::strcmp(ck, "bath") == 0) rules.cooldownSec[CD_BATH] = v;
+          else if (std::strcmp(ck, "treat") == 0) rules.cooldownSec[CD_TREAT] = v;
+        });
       } else if (std::strcmp(key, "progression") == 0) {
         rules.progressionActive = true;
         c.eachObjectEntry([&](const char* pk, EngineJsonCursor& pc) {
@@ -2016,6 +2032,7 @@ public:
     uint16_t dtSec = (elapsedSeconds > 0) ? elapsedSeconds : (rules.tickIntervalSeconds > 0 ? rules.tickIntervalSeconds : 6);
     tickQuest(dtSec);
     tickEvents(dtSec);
+    tickCooldowns(dtSec);
     const EngineBiomeRule* b = findBiomeRule(biome);
     float foodMult  = b ? b->foodDecayMult : 1.0f;
     float enerMult  = b ? b->energyDecayMult : 1.0f;
@@ -2144,6 +2161,7 @@ public:
     if (idx < 0 || inventory[idx].category != 0 || inventory[idx].quantity == 0) {
       return res;
     }
+    if (!tryUseCooldown(CD_FEED)) return res;
 
     EngineInventorySlot copySlot = inventory[idx];
     if (!consumeInventoryItem(itemId, 1)) {
@@ -2319,6 +2337,7 @@ public:
     rules.eventCount = 0;
     rules.questTimeLimitSec = 1200;
     rules.questCount = 0;
+    for (uint8_t k = 0; k < CD_COUNT; k++) rules.cooldownSec[k] = 0;
   }
 
   bool isFeatureUnlocked(uint8_t feature) const {
@@ -2374,9 +2393,29 @@ public:
     return true;
   }
 
+  // --------------------------------------------------------------------------
+  // Cooldowns: feed / play / bath / treat can not be spammed
+  // --------------------------------------------------------------------------
+  bool cooldownReady(uint8_t kind) const { return kind >= CD_COUNT || cooldownLeft[kind] == 0; }
+  uint16_t cooldownRemaining(uint8_t kind) const { return kind >= CD_COUNT ? 0 : cooldownLeft[kind]; }
+  void startCooldown(uint8_t kind) { if (kind < CD_COUNT) cooldownLeft[kind] = rules.cooldownSec[kind]; }
+  void clearCooldowns() { for (uint8_t k = 0; k < CD_COUNT; k++) cooldownLeft[k] = 0; }
+  void tickCooldowns(uint16_t dtSec) {
+    for (uint8_t k = 0; k < CD_COUNT; k++) {
+      if (cooldownLeft[k] > 0) cooldownLeft[k] = (cooldownLeft[k] > dtSec) ? (uint16_t)(cooldownLeft[k] - dtSec) : 0;
+    }
+  }
+  // Checks and starts the cooldown in one step (used by UI actions such as sending a treat).
+  bool tryUseCooldown(uint8_t kind) {
+    if (!cooldownReady(kind)) return false;
+    startCooldown(kind);
+    return true;
+  }
+
   // Free fallback meal when the backpack is empty.
   bool feedBasic() {
     if (rules.basicFoodHunger == 0 || stats.hunger >= rules.basicFoodMaxHunger) return false;
+    if (!tryUseCooldown(CD_FEED)) return false;
     isSleeping = false;
     stats.hunger = (uint8_t)engineMin((int)rules.maxStatValue, (int)stats.hunger + (int)rules.basicFoodHunger);
     if (stats.hunger > 0 && !isSick && stats.happiness > 0 && poopCount == 0) {
@@ -2719,7 +2758,8 @@ public:
   // --------------------------------------------------------------------------
   // Core Interactions
   // --------------------------------------------------------------------------
-  void feed(uint8_t amount = 25) {
+  bool feed(uint8_t amount = 25) {
+    if (!tryUseCooldown(CD_FEED)) return false;
     isSleeping = false;
     stats.hunger = (uint8_t)engineMin((int)rules.maxStatValue, (int)stats.hunger + (int)amount);
     if (stats.hunger > 0 && !isSick && stats.happiness > 0 && poopCount == 0) {
@@ -2729,9 +2769,11 @@ public:
     markFeatureUsed(FEAT_FEED);
     addXP(15);
     recordAction("feed", 1);
+    return true;
   }
 
-  void play(uint8_t happy = 20, uint8_t cost = 10) {
+  bool play(uint8_t happy = 20, uint8_t cost = 10) {
+    if (!tryUseCooldown(CD_PLAY)) return false;
     isSleeping = false;
     consecutiveSnacks = 0;
     stats.happiness = (uint8_t)engineMin((int)rules.maxStatValue, (int)stats.happiness + (int)happy);
@@ -2743,9 +2785,11 @@ public:
     markFeatureUsed(FEAT_PLAY);
     addXP(20);
     recordAction("play", 1);
+    return true;
   }
 
-  void clean() {
+  bool clean() {
+    if (!tryUseCooldown(CD_BATH)) return false;
     poopCount = 0;
     poopTimerSec = 0;
     stats.hygiene = rules.maxStatValue;
@@ -2757,6 +2801,7 @@ public:
     markFeatureUsed(FEAT_BATH);
     addXP(10);
     recordAction("bath", 1);
+    return true;
   }
 
   bool warmEgg(uint8_t amount = 25) {

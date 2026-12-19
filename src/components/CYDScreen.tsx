@@ -8,6 +8,7 @@ import { FeatureId, getCoopQuestDef, getNextUnlock, getProgression, isFeatureUnl
 import { translations, Language } from '../utils/i18n';
 
 interface CYDScreenProps {
+  cooldowns?: Partial<Record<'feed' | 'play' | 'bath' | 'treat', number>>; // seconds left
   myPet: PetState;
   friendPet: FriendPetSummary;
   language?: Language;
@@ -44,6 +45,7 @@ interface CYDScreenProps {
 }
 
 export const CYDScreen: React.FC<CYDScreenProps> = ({
+  cooldowns = {},
   myPet,
   friendPet,
   language = 'en',
@@ -176,11 +178,11 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
               feedMenuOpen
                 ? 'bg-emerald-700 border-amber-400 text-white shadow-sm shadow-emerald-500/40'
                 : 'bg-emerald-950/90 hover:bg-emerald-900 active:bg-emerald-700 border-emerald-500/80 text-emerald-200'
-            }`}
+            } ${cooldowns.feed ? 'opacity-50' : ''}`}
             title={language === 'de' ? 'Essen aus Inventar wählen' : 'Select food from inventory'}
           >
             <span className="text-[12px] leading-none">🍖</span>
-            <span className="mt-0.5 tracking-tighter">{t.btnFeed}</span>
+            <span className="mt-0.5 tracking-tighter">{cooldowns.feed ? `${cooldowns.feed}s` : t.btnFeed}</span>
           </button>
         ) : (
           lockedSlot('feed')
@@ -193,11 +195,11 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
               cydAudio.click();
               onPlay();
             }}
-            className="w-full h-[40px] bg-sky-950/90 hover:bg-sky-900 active:bg-sky-700 border border-sky-500/80 rounded flex flex-col items-center justify-center text-[7px] text-sky-200 transition-transform active:scale-90"
+            className={`w-full h-[40px] bg-sky-950/90 hover:bg-sky-900 active:bg-sky-700 border border-sky-500/80 rounded flex flex-col items-center justify-center text-[7px] text-sky-200 transition-transform active:scale-90 ${cooldowns.play ? 'opacity-50' : ''}`}
             title="Play outdoor minigame"
           >
             <span className="text-[12px] leading-none">🎾</span>
-            <span className="mt-0.5 tracking-tighter">{t.btnPlay}</span>
+            <span className="mt-0.5 tracking-tighter">{cooldowns.play ? `${cooldowns.play}s` : t.btnPlay}</span>
           </button>
         ) : (
           lockedSlot('play')
@@ -210,11 +212,11 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
               cydAudio.click();
               onBath();
             }}
-            className="w-full h-[40px] bg-cyan-950/90 hover:bg-cyan-900 active:bg-cyan-700 border border-cyan-500/80 rounded flex flex-col items-center justify-center text-[7px] text-cyan-200 transition-transform active:scale-90"
+            className={`w-full h-[40px] bg-cyan-950/90 hover:bg-cyan-900 active:bg-cyan-700 border border-cyan-500/80 rounded flex flex-col items-center justify-center text-[7px] text-cyan-200 transition-transform active:scale-90 ${cooldowns.bath ? 'opacity-50' : ''}`}
             title="Clean & bubble bath"
           >
             <span className="text-[12px] leading-none">🫧</span>
-            <span className="mt-0.5 tracking-tighter">{t.btnBath}</span>
+            <span className="mt-0.5 tracking-tighter">{cooldowns.bath ? `${cooldowns.bath}s` : t.btnBath}</span>
           </button>
         ) : (
           lockedSlot('bath')
@@ -523,11 +525,11 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
               cydAudio.click();
               onSendTreat();
             }}
-            className="w-full h-[40px] bg-rose-950/90 hover:bg-rose-900 active:bg-rose-700 border border-rose-500/80 rounded flex flex-col items-center justify-center text-[7px] text-rose-200 transition-transform active:scale-90"
+            className={`w-full h-[40px] bg-rose-950/90 hover:bg-rose-900 active:bg-rose-700 border border-rose-500/80 rounded flex flex-col items-center justify-center text-[7px] text-rose-200 transition-transform active:scale-90 ${cooldowns.treat ? 'opacity-50' : ''}`}
             title="Send treat to friend's CYD"
           >
             <span className="text-[12px] leading-none">🍩</span>
-            <span className="mt-0.5 tracking-tighter">{t.btnTreat}</span>
+            <span className="mt-0.5 tracking-tighter">{cooldowns.treat ? `${cooldowns.treat}s` : t.btnTreat}</span>
           </button>
         ) : (
           lockedSlot('treat')

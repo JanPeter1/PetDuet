@@ -37,6 +37,8 @@ interface DualDeviceViewProps {
   onDev1Setup?: (petName: string, biome: BiomeType) => void;
   /** Shared co-op quest of the two partners. */
   coopQuest?: CoopQuestState | null;
+  dev1Cooldowns?: Partial<Record<'feed' | 'play' | 'bath' | 'treat', number>>;
+  dev2Cooldowns?: Partial<Record<'feed' | 'play' | 'bath' | 'treat', number>>;
 }
 
 export const DualDeviceView: React.FC<DualDeviceViewProps> = ({
@@ -67,6 +69,8 @@ export const DualDeviceView: React.FC<DualDeviceViewProps> = ({
   incomingTradeCountDev2 = 0,
   onDev1Setup,
   coopQuest = null,
+  dev1Cooldowns,
+  dev2Cooldowns,
 }) => {
   const t = translations[language] || translations.de;
   const currentSeason = SEASONS[device1Pet.season] || SEASONS.spring;
@@ -211,6 +215,7 @@ export const DualDeviceView: React.FC<DualDeviceViewProps> = ({
               myPet={device1Pet}
               friendPet={device1FriendSummary}
               language={language}
+              cooldowns={dev1Cooldowns}
               onFeed={() => onDev1Action('feed')}
               onFeedItem={(itemId) => onDev1FeedItem(itemId)}
               onOpenShop={onOpenShop}
@@ -311,6 +316,7 @@ export const DualDeviceView: React.FC<DualDeviceViewProps> = ({
               myPet={device2Pet}
               friendPet={device2FriendSummary}
               language={language}
+              cooldowns={dev2Cooldowns}
               onFeed={() => onDev2Action('feed')}
               onFeedItem={(itemId) => onDev2FeedItem(itemId)}
               onOpenShop={onOpenShop}

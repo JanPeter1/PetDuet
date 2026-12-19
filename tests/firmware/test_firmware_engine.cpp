@@ -394,7 +394,7 @@ static void testJsonRuleParser() {
       fileBuf[n] = '\0';
       TamagotchiCoreEngine fullEng;
       CHECK(fullEng.loadRulesJson(fileBuf));
-      CHECK(std::strcmp(fullEng.rules.version, "1.2.0") == 0);
+      CHECK(std::strcmp(fullEng.rules.version, "1.2.1") == 0);
       CHECK(fullEng.rules.foodDefCount == 7);
       CHECK(fullEng.rules.biomeCount == 4);
       CHECK(fullEng.rules.recipeCount == 5);
@@ -745,8 +745,11 @@ static void testProgressionEventsAndCoopQuests() {
   CHECK(e2.feedBasic());
   CHECK(e2.stats.hunger == 65);
   CHECK(e2.xp == 15);          // 5 basic + 10 first-use bonus
+  CHECK(!e2.feedBasic());      // cooldown
+  e2.clearCooldowns();
   CHECK(e2.feedBasic());
   CHECK(e2.xp == 20);          // no second bonus
+  e2.clearCooldowns();
   e2.stats.hunger = 95;
   CHECK(!e2.feedBasic());
   e2.xp = 55; e2.addXP(10);
@@ -787,13 +790,13 @@ static void testProgressionEventsAndCoopQuests() {
   CHECK(!b.receiveCoopQuestStart("cq_picnic", 1200)); // already running
   uint16_t coinsA = a.coins, coinsB = b.coins;
   a.stats.hunger = 10; b.stats.hunger = 10;
-  a.feed(); a.feed(); a.feed();                      // 3rd is capped at target 2
+  a.feed(); a.clearCooldowns(); a.feed(); a.clearCooldowns(); a.feed(); // 3rd is capped at target 2
   CHECK(a.quest.progressMe == 2);
   int sent = 0;
   while (a.popOutbox(m)) { if (m.kind == OUT_QUEST_PROGRESS) { sent++; b.receiveCoopProgress("cq_picnic", "feed"); } }
   CHECK(sent == 2 && b.quest.progressPartner == 2);
   CHECK(a.quest.status == 1);                          // partner not done yet
-  b.feed(); b.feed();
+  b.feed(); b.clearCooldowns(); b.feed();
   while (b.popOutbox(m)) { if (m.kind == OUT_QUEST_PROGRESS) a.receiveCoopProgress("cq_picnic", "feed"); }
   CHECK(a.quest.status == 2 && b.quest.status == 2);
   CHECK(a.coins >= coinsA + 50 && b.coins >= coinsB + 50);
@@ -824,6 +827,49 @@ static void testProgressionEventsAndCoopQuests() {
   CHECK(!s2.setupDone && s2.seenFeaturesMask == 0x15);
 }
 
+static void testCooldownsAndLongJobs() {
+  // Legacy rules: no cooldowns, nothing changes
+  TamagotchiCoreEngine legacy;
+  CHECK(legacy.feed() && legacy.feed() && legacy.play() && legacy.play() && legacy.clean() && legacy.clean());
+
+  TamagotchiCoreEngine eng;
+  CHECK(loadRepoRules(eng));
+  std::strcpy(eng.phase, "Baby");
+  CHECK(eng.rules.cooldownSec[CD_FEED] == 30 && eng.rules.cooldownSec[CD_PLAY] == 45);
+  CHECK(eng.rules.cooldownSec[CD_BATH] == 60 && eng.rules.cooldownSec[CD_TREAT] == 60);
+  CHECK(eng.rules.jobs[0].durationSec == 300 && eng.rules.jobs[3].durationSec == 1800);
+
+  uint16_t xp0 = eng.xp;
+  CHECK(eng.play());
+  uint16_t xp1 = eng.xp;
+  CHECK(xp1 > xp0);
+  CHECK(!eng.play());                         // blocked, no reward
+  CHECK(eng.xp == xp1);
+  CHECK(eng.cooldownRemaining(CD_PLAY) == 45);
+  CHECK(eng.feed());                          // other actions are independent
+  CHECK(!eng.feed());
+  CHECK(eng.clean());                         // first bath ok
+  CHECK(!eng.clean());
+
+  eng.tick(30);
+  CHECK(eng.cooldownRemaining(CD_FEED) == 0 && eng.cooldownReady(CD_FEED));
+  CHECK(eng.cooldownRemaining(CD_PLAY) == 15);
+  CHECK(!eng.play());
+  eng.tick(20);
+  CHECK(eng.play());
+
+  // feedWithItem is gated by the same feed cooldown and keeps the item
+  eng.clearCooldowns();
+  CHECK(eng.feedWithItem("food_apple").success);
+  uint8_t apples = eng.getItemQuantity("food_apple");
+  CHECK(!eng.feedWithItem("food_apple").success);
+  CHECK(eng.getItemQuantity("food_apple") == apples);
+
+  // treat helper (used by the UI) starts and respects its cooldown
+  CHECK(eng.tryUseCooldown(CD_TREAT));
+  CHECK(!eng.tryUseCooldown(CD_TREAT));
+}
+
 int main() {
   testStartingStateAndInventory();
   testFeedingSatietyAndSickness();
@@ -836,6 +882,7 @@ int main() {
   testSleepSeasonsAndStreakRollover();
   testAccessoriesAndShopMasks();
   testProgressionEventsAndCoopQuests();
+  testCooldownsAndLongJobs();
 
   std::printf("[Firmware Unit Tests] Executed: %d assertions | Failed: %d\n",
               g_testsRun, g_testsFailed);

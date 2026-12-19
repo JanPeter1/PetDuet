@@ -245,6 +245,7 @@ export const translations = {
     firstUseBonus: 'First time! +{xp} XP',
     basicFoodEaten: '{name} eaten! +{gain} FD',
     notHungry: 'Not hungry right now.',
+    cooldownWait: 'Wait {n}s',
 
     // Random events & co-op quests
     questStarted: 'Co-op quest: {name}',
@@ -488,6 +489,7 @@ export const translations = {
     firstUseBonus: 'Zum ersten Mal! +{xp} XP',
     basicFoodEaten: '{name} gegessen! +{gain} FD',
     notHungry: 'Gerade kein Hunger.',
+    cooldownWait: 'Noch {n}s warten',
 
     // Zufallsereignisse & Koop-Quests
     questStarted: 'Koop-Quest: {name}',

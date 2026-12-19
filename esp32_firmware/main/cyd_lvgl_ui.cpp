@@ -470,6 +470,15 @@ static bool feature_ok(uint8_t f) {
   return s_app && s_app->engine.isFeatureUnlocked(f);
 }
 
+static bool cooldown_blocked(uint8_t kind) {
+  if (!s_app || s_app->engine.cooldownReady(kind)) return false;
+  char msg[40];
+  snprintf(msg, sizeof(msg), LANG_DE ? "Noch %us warten" : "Wait %us", (unsigned)s_app->engine.cooldownRemaining(kind));
+  cyd_sound_warning();
+  cyd_lvgl_show_banner(msg, 1500);
+  return true;
+}
+
 static void banner_locked(uint8_t f) {
   if (!s_app || f >= FEAT_COUNT) return;
   char msg[40];
@@ -514,6 +523,8 @@ static void refresh_progressive_ui(void) {
     lv_obj_t* gl = left ? s_left_ghost_lbl[k] : s_right_ghost_lbl[k];
     if (!btn || !ghost) continue;
     if (eng.isFeatureUnlocked(feat)) {
+      uint8_t cd = left ? (k == 0 ? CD_FEED : (k == 1 ? CD_PLAY : (k == 2 ? CD_BATH : CD_COUNT))) : (k == 0 ? CD_TREAT : CD_COUNT);
+      lv_obj_set_style_opa(btn, (cd < CD_COUNT && !eng.cooldownReady(cd)) ? LV_OPA_40 : LV_OPA_COVER, 0);
       lv_obj_clear_flag(btn, LV_OBJ_FLAG_HIDDEN);
       lv_obj_add_flag(ghost, LV_OBJ_FLAG_HIDDEN);
     } else {
@@ -609,6 +620,11 @@ static void on_flyout_food_clicked(lv_event_t* e) {
   if (slotIdx == -2) { // free basic meal
     cyd_sound_click();
     uint8_t prevLvB = s_app->engine.level;
+    if (cooldown_blocked(CD_FEED)) {
+      s_app->feedFlyoutOpen = false;
+      rebuild_feed_flyout();
+      return;
+    }
     if (s_app->engine.feedBasic()) {
       cyd_sound_munch();
       char bmsg[64];
@@ -632,6 +648,7 @@ static void on_flyout_food_clicked(lv_event_t* e) {
   itemId[sizeof(itemId) - 1] = '\0';
 
   FeedResult res = s_app->engine.feedWithItem(itemId);
+  if (!res.success && !s_app->engine.cooldownReady(CD_FEED)) cooldown_blocked(CD_FEED);
   if (res.success) {
     cyd_sound_munch();
     char msg[64];
@@ -722,16 +739,19 @@ static void on_left_btn_clicked(lv_event_t* e) {
 
   switch (btnId) {
     case 1: // FEED flyout toggle
+      if (!s_app->feedFlyoutOpen && cooldown_blocked(CD_FEED)) return;
       s_app->feedFlyoutOpen = !s_app->feedFlyoutOpen;
       rebuild_feed_flyout();
       return;
     case 2: // PLAY
+      if (cooldown_blocked(CD_PLAY)) return;
       s_app->feedFlyoutOpen = false;
       rebuild_feed_flyout();
       s_app->engine.play(20, 10);
       cyd_lvgl_show_banner(TXT_BANNER_PLAY, 2200);
       break;
     case 3: // BATH
+      if (cooldown_blocked(CD_BATH)) return;
       s_app->feedFlyoutOpen = false;
       rebuild_feed_flyout();
       s_app->engine.clean();
@@ -764,6 +784,8 @@ static void on_right_btn_clicked(lv_event_t* e) {
 
   switch (btnId) {
     case 6: // TREAT
+      if (cooldown_blocked(CD_TREAT)) return;
+      s_app->engine.startCooldown(CD_TREAT);
       cyd_sound_treat_sent();
       cyd_net_send_packet(s_app->config, s_app->friendPet, "TREAT", "Heart Donut");
       s_app->treatsSent++;
@@ -1003,6 +1025,7 @@ static void on_bag_action_cb(lv_event_t* e) {
     id[sizeof(id) - 1] = '\0';
     if (s_app->engine.inventory[code].category == 0) {
       FeedResult res = s_app->engine.feedWithItem(id);
+      if (!res.success) cooldown_blocked(CD_FEED);
       if (res.success) {
         cyd_sound_munch();
         cyd_lvgl_show_banner(res.becameSick ? (LANG_DE ? "KRANK vom Snack!" : "SICK from Snack!") : (LANG_DE ? "Gefuettert!" : "Fed Pet!"), 2000);
@@ -1849,7 +1872,8 @@ lv_obj_set_style_bg_color(s_dot_btn, lv_color_hex(dotCol), 0);
   } else if (s_app->activeJob.running) {
     uint32_t elapsed = cyd_millis() - s_app->activeJob.startedMs;
     uint32_t remS = (elapsed < s_app->activeJob.durationMs) ? ((s_app->activeJob.durationMs - elapsed) / 1000U) : 0;
-    lv_label_set_text_fmt(s_my_badge_lbl, "JOB:%lus", (unsigned long)remS);
+    if (remS >= 120) lv_label_set_text_fmt(s_my_badge_lbl, "JOB:%lum", (unsigned long)((remS + 59U) / 60U));
+    else lv_label_set_text_fmt(s_my_badge_lbl, "JOB:%lus", (unsigned long)remS);
     lv_obj_set_style_text_color(s_my_badge_lbl, lv_color_hex(0xFACC15), 0);
   } else {
     lv_label_set_text(s_my_badge_lbl, "");
@@ -2020,7 +2044,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       if (s_app->activeJob.jobIndex < eng.rules.jobCount) {
         sanitize_lvgl_text(PICK_RULE_NAME(eng.rules.jobs[s_app->activeJob.jobIndex]), jName, sizeof(jName));
       }
-      snprintf(jobTxt, sizeof(jobTxt), "%s: %lus", jName, (unsigned long)remS);
+      snprintf(jobTxt, sizeof(jobTxt), "%s: %lu:%02lu", jName, (unsigned long)(remS / 60U), (unsigned long)(remS % 60U));
     }
     const char* linkLbl = s_app->offlineMode ? "Offline" : (strlen(s_app->friendPet.linkMode) > 0 ? s_app->friendPet.linkMode : "NET");
     const char* rulesVer = (strlen(eng.rules.version) > 0) ? eng.rules.version : RULES_VERSION;
@@ -2142,7 +2166,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       uint32_t elapsed = cyd_millis() - s_app->activeJob.startedMs;
       uint32_t remS = (elapsed < s_app->activeJob.durationMs) ? ((s_app->activeJob.durationMs - elapsed) / 1000U) : 0;
       lv_obj_t* l = lv_label_create(body);
-      lv_label_set_text_fmt(l, LANG_DE ? "Beruf aktiv - Restzeit: %lus" : "Job active - Left: %lus", (unsigned long)remS);
+      lv_label_set_text_fmt(l, LANG_DE ? "Beruf aktiv - Restzeit: %lu:%02lu" : "Job active - Left: %lu:%02lu", (unsigned long)(remS / 60U), (unsigned long)(remS % 60U));
       lv_obj_set_style_text_color(l, lv_color_hex(0xFACC15), 0);
 
       lv_obj_t* jb = lv_bar_create(body);

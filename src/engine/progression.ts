@@ -82,7 +82,10 @@ export interface CoopQuestDef {
   rewards: { coins?: number; xp?: number; mana?: number };
 }
 
+export type CooldownKind = 'feed' | 'play' | 'bath' | 'treat';
+
 export interface ProgressionRules {
+  cooldowns: Record<CooldownKind, number>; // seconds, 0 = none
   firstUseBonusXp: number;
   earlyLevels: number[];
   basicFood: {
@@ -108,6 +111,7 @@ export interface ProgressionRules {
 }
 
 const EMPTY_PROGRESSION: ProgressionRules = {
+  cooldowns: { feed: 0, play: 0, bath: 0, treat: 0 },
   firstUseBonusXp: 0,
   earlyLevels: [],
   basicFood: null,
@@ -151,7 +155,11 @@ export function parseProgression(rawText: string): ProgressionRules {
 
   const basic = prog?.basic_food;
 
+  const cd = json.cooldowns;
+  const cdSec = (v: any) => Math.min(3600, Math.max(0, Number(v) || 0));
+
   return {
+    cooldowns: { feed: cdSec(cd?.feed), play: cdSec(cd?.play), bath: cdSec(cd?.bath), treat: cdSec(cd?.treat) },
     firstUseBonusXp: Number(prog?.first_use_bonus_xp) || 0,
     earlyLevels: Array.isArray(prog?.xp_curve?.early_levels)
       ? prog.xp_curve.early_levels.map((n: any) => Number(n)).filter((n: number) => n > 0)

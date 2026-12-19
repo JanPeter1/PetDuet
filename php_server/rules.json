@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "engine": "PetDuet-Unified-Rules",
   "meta": {
     "title": "PetDuet Core Game Rules",
@@ -240,7 +240,7 @@
       "name_de": "Kräuter- & Apfelsammler",
       "min_level": 4,
       "energy_cost": 15,
-      "duration_seconds": 60,
+      "duration_seconds": 300,
       "rewards": { "xp": 25, "coins": 15, "materials": { "mat_herb": 2 }, "food": { "food_apple": 2 } },
       "icon": "🧺"
     },
@@ -250,7 +250,7 @@
       "name_de": "Dorfwache & Bote",
       "min_level": 5,
       "energy_cost": 20,
-      "duration_seconds": 120,
+      "duration_seconds": 600,
       "rewards": { "xp": 50, "coins": 30, "materials": { "mat_meat": 1 }, "food": { "food_snack": 1 } },
       "icon": "🛡️"
     },
@@ -260,7 +260,7 @@
       "name_de": "Kristall- & Pilzsammler",
       "min_level": 6,
       "energy_cost": 30,
-      "duration_seconds": 180,
+      "duration_seconds": 900,
       "rewards": { "xp": 90, "coins": 55, "materials": { "mat_sunstone": 1, "mat_mushroom": 1 }, "food": { "food_sun_jerky": 1 } },
       "icon": "⛏️"
     },
@@ -270,7 +270,7 @@
       "name_de": "Hof-Alchemist",
       "min_level": 8,
       "energy_cost": 35,
-      "duration_seconds": 300,
+      "duration_seconds": 1800,
       "rewards": { "xp": 150, "coins": 90, "materials": { "mat_kelp": 2 }, "food": { "food_herb_salad": 1 } },
       "icon": "⚗️"
     }
@@ -675,6 +675,13 @@
         "effects": { "health": 50, "happiness": 40, "xp": 100 }
       }
     ]
+  },
+  "cooldowns": {
+    "description": "Seconds before a care action can be repeated (per device). 0 = no cooldown.",
+    "feed": 30,
+    "play": 45,
+    "bath": 60,
+    "treat": 60
   },
   "progression": {
     "description": "Slow onboarding: features unlock level by level. Used by simulator and firmware UI.",
