@@ -1,17 +1,21 @@
-import React, { useState } from 'react';
-import { PetState, FriendPetSummary, BiomeType } from '../types/pet';
+import React, { useEffect, useState } from 'react';
+import { PetState, FriendPetSummary, BiomeType, CoopQuestState } from '../types/pet';
 import { PetPixelSprite } from './PetPixelSprite';
 import { BIOMES, SEASONS, SPELLS } from '../utils/petLogic';
 import { cydAudio } from '../utils/audio';
+import { FeatureId, getCoopQuestDef, getNextUnlock, getProgression, isFeatureUnlocked } from '../engine/progression';
 
 import { translations, Language } from '../utils/i18n';
 
 interface CYDScreenProps {
+  cooldowns?: Partial<Record<'feed' | 'play' | 'bath' | 'treat', number>>; // seconds left
   myPet: PetState;
   friendPet: FriendPetSummary;
   language?: Language;
   onFeed: () => void;
   onFeedItem?: (itemId: string) => void;
+  /** Free fallback meal (rules.json progression.basic_food) so a pet never starves before the shop unlocks. */
+  onFeedBasic?: () => void;
   onOpenShop?: () => void;
   onPlay: () => void;
   onBath: () => void;
@@ -34,14 +38,20 @@ interface CYDScreenProps {
   coopWaitingRole?: 'initiator' | 'partner_ready' | null;
   coopRemainingSec?: number;
   pendingIncomingTradesCount?: number;
+  /** Shared co-op quest (shown in the bottom strip while active). */
+  coopQuest?: CoopQuestState | null;
+  /** Which side of the quest this screen belongs to. */
+  deviceRole?: 'DEV1' | 'DEV2';
 }
 
 export const CYDScreen: React.FC<CYDScreenProps> = ({
+  cooldowns = {},
   myPet,
   friendPet,
   language = 'en',
   onFeed,
   onFeedItem,
+  onFeedBasic,
   onOpenShop,
   onPlay,
   onBath,
@@ -64,6 +74,8 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
   coopWaitingRole = null,
   coopRemainingSec = 0,
   pendingIncomingTradesCount = 0,
+  coopQuest = null,
+  deviceRole = 'DEV1',
 }) => {
   const [feedMenuOpen, setFeedMenuOpen] = useState(false);
   const [spellMenuOpen, setSpellMenuOpen] = useState(false);
@@ -74,6 +86,42 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
   const myBiome = BIOMES[myPet.biome] || BIOMES.grassland;
   const friendBiome = BIOMES[friendPet.biome] || BIOMES.desert;
   const seasonInfo = SEASONS[myPet.season] || SEASONS.spring;
+
+  // --- Progressive UI: only unlocked buttons are shown -----------------------
+  const level = myPet.level;
+  const unlocked = (id: FeatureId) => isFeatureUnlocked(level, id);
+  const nextUnlock = getNextUnlock(level);
+  const basicFood = getProgression().basicFood;
+
+  /** Empty slot keeps button positions stable; the very next unlock shows a dim ghost slot. */
+  const lockedSlot = (id: FeatureId) => {
+    const isNext = Boolean(nextUnlock?.unlocks.some((u) => u.id === id));
+    if (!isNext) return <div className="w-full h-[40px]" aria-hidden />;
+    return (
+      <div
+        className="w-full h-[40px] border border-dashed border-slate-600/70 rounded flex flex-col items-center justify-center text-[6px] text-slate-500"
+        title={language === 'de' ? `Ab Lv.${nextUnlock!.level}` : `Unlocks at Lv.${nextUnlock!.level}`}
+      >
+        <span className="text-[10px] leading-none">🔒</span>
+        <span className="mt-0.5">Lv.{nextUnlock!.level}</span>
+      </div>
+    );
+  };
+
+  // Countdown for the co-op quest strip (only ticks while a quest is running)
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const questActive = coopQuest?.status === 'active';
+  useEffect(() => {
+    if (!questActive) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [questActive]);
+
+  const questDef = coopQuest ? getCoopQuestDef(coopQuest.questId) : undefined;
+  const questSecondsLeft = coopQuest ? Math.max(0, Math.ceil((coopQuest.expiresAt - nowMs) / 1000)) : 0;
+  const questMe = coopQuest ? coopQuest.progress[deviceRole] : 0;
+  const questOther = coopQuest ? coopQuest.progress[deviceRole === 'DEV1' ? 'DEV2' : 'DEV1'] : 0;
+  const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
   // Background styling based on biomes
   const biomeBgStyles: Record<BiomeType, string> = {
@@ -116,6 +164,7 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
         {/* ========================================================= */}
         <div className="w-[36px] h-full bg-slate-900 border-r border-slate-700/80 flex flex-col justify-between p-1 z-20 shrink-0">
           {/* FEED (toggles horizontal food selection bar to the right) */}
+          {unlocked('feed') ? (
           <button
             onClick={() => {
               cydAudio.click();
@@ -129,40 +178,52 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
               feedMenuOpen
                 ? 'bg-emerald-700 border-amber-400 text-white shadow-sm shadow-emerald-500/40'
                 : 'bg-emerald-950/90 hover:bg-emerald-900 active:bg-emerald-700 border-emerald-500/80 text-emerald-200'
-            }`}
+            } ${cooldowns.feed ? 'opacity-50' : ''}`}
             title={language === 'de' ? 'Essen aus Inventar wählen' : 'Select food from inventory'}
           >
             <span className="text-[12px] leading-none">🍖</span>
-            <span className="mt-0.5 tracking-tighter">{t.btnFeed}</span>
+            <span className="mt-0.5 tracking-tighter">{cooldowns.feed ? `${cooldowns.feed}s` : t.btnFeed}</span>
           </button>
+        ) : (
+          lockedSlot('feed')
+        )}
 
           {/* PLAY */}
+          {unlocked('play') ? (
           <button
             onClick={() => {
               cydAudio.click();
               onPlay();
             }}
-            className="w-full h-[40px] bg-sky-950/90 hover:bg-sky-900 active:bg-sky-700 border border-sky-500/80 rounded flex flex-col items-center justify-center text-[7px] text-sky-200 transition-transform active:scale-90"
+            className={`w-full h-[40px] bg-sky-950/90 hover:bg-sky-900 active:bg-sky-700 border border-sky-500/80 rounded flex flex-col items-center justify-center text-[7px] text-sky-200 transition-transform active:scale-90 ${cooldowns.play ? 'opacity-50' : ''}`}
             title="Play outdoor minigame"
           >
             <span className="text-[12px] leading-none">🎾</span>
-            <span className="mt-0.5 tracking-tighter">{t.btnPlay}</span>
+            <span className="mt-0.5 tracking-tighter">{cooldowns.play ? `${cooldowns.play}s` : t.btnPlay}</span>
           </button>
+        ) : (
+          lockedSlot('play')
+        )}
 
           {/* CLEAN */}
+          {unlocked('bath') ? (
           <button
             onClick={() => {
               cydAudio.click();
               onBath();
             }}
-            className="w-full h-[40px] bg-cyan-950/90 hover:bg-cyan-900 active:bg-cyan-700 border border-cyan-500/80 rounded flex flex-col items-center justify-center text-[7px] text-cyan-200 transition-transform active:scale-90"
+            className={`w-full h-[40px] bg-cyan-950/90 hover:bg-cyan-900 active:bg-cyan-700 border border-cyan-500/80 rounded flex flex-col items-center justify-center text-[7px] text-cyan-200 transition-transform active:scale-90 ${cooldowns.bath ? 'opacity-50' : ''}`}
             title="Clean & bubble bath"
           >
             <span className="text-[12px] leading-none">🫧</span>
-            <span className="mt-0.5 tracking-tighter">{t.btnBath}</span>
+            <span className="mt-0.5 tracking-tighter">{cooldowns.bath ? `${cooldowns.bath}s` : t.btnBath}</span>
           </button>
+        ) : (
+          lockedSlot('bath')
+        )}
 
           {/* RPG / MAGIC - Opens Spell Flyout when spells are learned, else RPG Modal */}
+          {unlocked('magic') ? (
           <button
             onClick={() => {
               cydAudio.click();
@@ -185,8 +246,12 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
             <span className="text-[12px] leading-none">✨</span>
             <span className="mt-0.5 tracking-tighter">{t.btnRpg}</span>
           </button>
+        ) : (
+          lockedSlot('magic')
+        )}
 
           {/* STATS / SUB-SCREEN */}
+          {unlocked('daily_bonus') ? (
           <button
             onClick={() => {
               cydAudio.click();
@@ -202,6 +267,9 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
             <span className="text-[12px] leading-none">📊</span>
             <span className="mt-0.5 tracking-tighter">{t.btnStats}</span>
           </button>
+        ) : (
+          lockedSlot('daily_bonus')
+        )}
         </div>
 
         {/* ========================================================= */}
@@ -209,7 +277,7 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
         {/* Uses user's chosen biome color scheme                      */}
         {/* ========================================================= */}
         <div 
-          className={`flex-1 h-full relative p-1.5 flex flex-col justify-between bg-gradient-to-b ${biomeBgStyles[myPet.biome]} overflow-hidden`}
+          className={`flex-1 h-full relative p-1.5 pb-[14px] flex flex-col justify-between bg-gradient-to-b ${biomeBgStyles[myPet.biome]} overflow-hidden`}
         >
           {/* Ambient Biome Weather / Seasonal Particle Effect */}
           {myPet.season === 'spring' && (
@@ -333,10 +401,10 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
 
           {/* Bottom Bar: Coins, Mood, Energy & Mana */}
           <div className="flex items-center justify-between text-[5.5px] text-slate-300 bg-black/50 px-1 py-0.5 rounded border border-slate-800">
-            <span className="text-amber-400">🪙{myPet.coins}</span>
+            {unlocked('daily_bonus') && <span className="text-amber-400">🪙{myPet.coins}</span>}
             <span>❤️{myPet.stats.happiness}</span>
-            <span>⚡{myPet.stats.energy}</span>
-            <span className="text-purple-300">✨{myPet.stats.mana}</span>
+            {unlocked('jobs') && <span>⚡{myPet.stats.energy}</span>}
+            {unlocked('magic') && <span className="text-purple-300">✨{myPet.stats.mana}</span>}
           </div>
         </div>
 
@@ -368,7 +436,7 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
         {/* Displays friend's live pet sprite & status in real-time   */}
         {/* ========================================================= */}
         <div 
-          className={`flex-1 h-full relative p-1.5 flex flex-col justify-between bg-gradient-to-b ${biomeBgStyles[friendPet.biome]} overflow-hidden`}
+          className={`flex-1 h-full relative p-1.5 pb-[14px] flex flex-col justify-between bg-gradient-to-b ${biomeBgStyles[friendPet.biome]} overflow-hidden`}
         >
           {/* Top Info Header: Friend/Partner Pet */}
           <div className="relative z-10 flex flex-col gap-0.5">
@@ -451,19 +519,24 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
         {/* ========================================================= */}
         <div className="w-[36px] h-full bg-slate-900 border-l border-slate-700/80 flex flex-col justify-between p-1 z-20 shrink-0">
           {/* TREAT FRIEND */}
+          {unlocked('treat') ? (
           <button
             onClick={() => {
               cydAudio.click();
               onSendTreat();
             }}
-            className="w-full h-[40px] bg-rose-950/90 hover:bg-rose-900 active:bg-rose-700 border border-rose-500/80 rounded flex flex-col items-center justify-center text-[7px] text-rose-200 transition-transform active:scale-90"
+            className={`w-full h-[40px] bg-rose-950/90 hover:bg-rose-900 active:bg-rose-700 border border-rose-500/80 rounded flex flex-col items-center justify-center text-[7px] text-rose-200 transition-transform active:scale-90 ${cooldowns.treat ? 'opacity-50' : ''}`}
             title="Send treat to friend's CYD"
           >
             <span className="text-[12px] leading-none">🍩</span>
-            <span className="mt-0.5 tracking-tighter">{t.btnTreat}</span>
+            <span className="mt-0.5 tracking-tighter">{cooldowns.treat ? `${cooldowns.treat}s` : t.btnTreat}</span>
           </button>
+        ) : (
+          lockedSlot('treat')
+        )}
 
           {/* CHAT */}
+          {unlocked('chat') ? (
           <button
             onClick={() => {
               cydAudio.click();
@@ -475,8 +548,12 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
             <span className="text-[12px] leading-none">💬</span>
             <span className="mt-0.5 tracking-tighter">{t.btnChat}</span>
           </button>
+        ) : (
+          lockedSlot('chat')
+        )}
 
           {/* CO-OP MAGIC */}
+          {unlocked('dual_spell') ? (
           <button
             onClick={() => {
               cydAudio.click();
@@ -503,8 +580,12 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
             <span className="text-[12px] leading-none">🌟</span>
             <span className="mt-0.5 tracking-tighter">{t.btnMagicPlus}</span>
           </button>
+        ) : (
+          lockedSlot('dual_spell')
+        )}
 
           {/* CO-OP QUEST / JOBS */}
+          {unlocked('coop_quest') ? (
           <button
             onClick={() => {
               cydAudio.click();
@@ -516,8 +597,12 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
             <span className="text-[12px] leading-none">⚔️</span>
             <span className="mt-0.5 tracking-tighter">{t.btnQuest}</span>
           </button>
+        ) : (
+          lockedSlot('coop_quest')
+        )}
 
           {/* TRADE */}
+          {unlocked('trade') ? (
           <button
             onClick={() => {
               cydAudio.click();
@@ -538,12 +623,54 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
             <span className="text-[12px] leading-none">🎁</span>
             <span className="mt-0.5 tracking-tighter">{t.btnTrade}</span>
           </button>
+        ) : (
+          lockedSlot('trade')
+        )}
         </div>
       </div>
+
+
+      {/* Bottom strip: running co-op quest, otherwise a hint what unlocks next */}
+      {(questActive || nextUnlock) && (
+        <div className="absolute left-[36px] right-[36px] bottom-0 h-[12px] z-20 bg-black/80 border-t border-slate-700/80 flex items-center justify-center px-1 text-[6px] leading-none whitespace-nowrap overflow-hidden">
+          {questActive && coopQuest ? (
+            <span className="text-amber-200 truncate">
+              {questDef?.icon || '⚔️'} {language === 'de' ? questDef?.nameDe : questDef?.name} ·{' '}
+              {language === 'de' ? 'Du' : 'You'} {questMe}/{coopQuest.targetPerPlayer} ·{' '}
+              {language === 'de' ? 'Partner' : 'Partner'} {questOther}/{coopQuest.targetPerPlayer} ·{' '}
+              {fmtTime(questSecondsLeft)}
+            </span>
+          ) : (
+            nextUnlock && (
+              <span className="text-slate-300 truncate">
+                🔒 {t.unlockNextPrefix} Lv.{nextUnlock.level}:{' '}
+                {nextUnlock.unlocks.map((u) => `${u.icon} ${language === 'de' ? u.nameDe : u.name}`).join(' · ')}
+              </span>
+            )
+          )}
+        </div>
+      )}
 
       {/* Horizontal Feed Flyout Bar (Directly to the right of top-left FEED button) */}
       {feedMenuOpen && (
         <div className="absolute top-1 left-[39px] right-[39px] z-35 bg-slate-950/95 border border-emerald-500/80 rounded-lg p-1 shadow-2xl flex items-center gap-1 overflow-x-auto">
+          {basicFood && onFeedBasic && (
+            <button
+              onClick={() => {
+                cydAudio.munch();
+                setFeedMenuOpen(false);
+                onFeedBasic();
+              }}
+              title={`${language === 'de' ? basicFood.nameDe : basicFood.name} (+${basicFood.hungerGain} FD)`}
+              className="shrink-0 h-[36px] min-w-[44px] px-1.5 rounded border flex flex-col items-center justify-center transition-transform active:scale-90 bg-slate-900 hover:bg-slate-800 border-slate-500 text-slate-100"
+            >
+              <div className="flex items-center gap-0.5 leading-none">
+                <span className="text-[11px]">{basicFood.icon}</span>
+                <span className="text-[6px] font-bold text-emerald-300">∞</span>
+              </div>
+              <div className="text-[5px] leading-none mt-0.5">+{basicFood.hungerGain}</div>
+            </button>
+          )}
           {availableFoods.length > 0 ? (
             availableFoods.map((food) => {
               const foodName = language === 'de' && food.name_de ? food.name_de : food.name;
@@ -578,7 +705,7 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
                 </button>
               );
             })
-          ) : (
+          ) : unlocked('shop') ? (
             <button
               onClick={() => {
                 cydAudio.click();
@@ -590,6 +717,8 @@ export const CYDScreen: React.FC<CYDScreenProps> = ({
               <span>🛒</span>
               <span>{t.feedMenuEmptyShop}</span>
             </button>
+          ) : (
+            <div className="flex-1" />
           )}
           <button
             onClick={() => {

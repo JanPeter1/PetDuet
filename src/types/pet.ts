@@ -174,6 +174,29 @@ export interface PetState {
   lastInteractedAt: number;
   dailyMissions?: DailyMissionsState;
   learnedSpells: string[]; // Array of spell IDs that have been learned/purchased
+  /** false while the first-start wizard (name + biome) is still running. Missing = legacy save, treated as done. */
+  setupDone?: boolean;
+  /** Feature IDs the player has already used once (first-use XP bonus + intro hints). */
+  seenFeatures?: string[];
+  /** Timestamp of the last random event (cooldown). */
+  lastEventAt?: number;
+}
+
+/** Actions that can count towards a shared co-op quest. */
+export type CoopActionType = 'feed' | 'play' | 'bath' | 'send_treat' | 'chat';
+
+/**
+ * Shared goal of both partners. Lives outside PetState because it belongs to the pair;
+ * on real hardware it is synced via the COOP_QUEST_* WebSocket messages.
+ */
+export interface CoopQuestState {
+  questId: string;
+  actionType: CoopActionType;
+  targetPerPlayer: number;
+  startedAt: number;
+  expiresAt: number;
+  progress: { DEV1: number; DEV2: number };
+  status: 'active' | 'completed' | 'expired';
 }
 
 export interface FriendPetSummary {

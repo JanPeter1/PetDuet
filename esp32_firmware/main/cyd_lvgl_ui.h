@@ -88,6 +88,9 @@ struct AppRuntimeState {
 
   char bannerMsg[64];
   uint32_t bannerUntilMs;
+
+  bool questDoneAnnounced;        // one-shot toast for finished/expired co-op quest
+  uint8_t lastLevelSeen;          // UI-side level tracking for unlock toasts
 };
 
 bool cyd_lvgl_init(CydDisplay* display);
@@ -100,6 +103,9 @@ void cyd_lvgl_show_ota_progress(const char* stage, int percent);
 void cyd_lvgl_show_main_screen(void);
 void cyd_lvgl_refresh_main_screen(void);
 void cyd_lvgl_show_banner(const char* msg, uint32_t durationMs);
+
+void cyd_lvgl_announce_pending_event(void);   // pops engine.pendingEventIdx -> banner
+void cyd_lvgl_show_setup_wizard(void);        // first start: name + biome + egg intro
 
 void cyd_lvgl_open_modal(SubModalTab tab);
 void cyd_lvgl_close_modal(void);

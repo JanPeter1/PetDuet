@@ -351,10 +351,13 @@ try {
     $res = httpReq('POST', '/shop.php', ['deviceId' => 'CYD-DEV1', 'itemType' => 'item', 'itemId' => 'food_berry_pie', 'currentCoins' => 999, 'currentLevel' => 1]);
     check($res['status'] === 403, 'shop.php blocks product below minLevel');
 
-    $res = httpReq('POST', '/shop.php', ['deviceId' => 'CYD-DEV1', 'itemType' => 'item', 'itemId' => 'food_apple', 'currentCoins' => 1, 'currentLevel' => 1]);
+    $res = httpReq('POST', '/shop.php', ['deviceId' => 'CYD-DEV1', 'itemType' => 'item', 'itemId' => 'food_apple', 'currentCoins' => 999, 'currentLevel' => 4]);
+    check($res['status'] === 403, 'shop.php stays locked below Lv.5 (progression ladder)');
+
+    $res = httpReq('POST', '/shop.php', ['deviceId' => 'CYD-DEV1', 'itemType' => 'item', 'itemId' => 'food_apple', 'currentCoins' => 1, 'currentLevel' => 5]);
     check($res['status'] === 402, 'shop.php blocks purchase with insufficient coins');
 
-    $res = httpReq('POST', '/shop.php', ['deviceId' => 'CYD-DEV1', 'itemType' => 'item', 'itemId' => 'food_apple', 'currentCoins' => 50, 'currentLevel' => 1]);
+    $res = httpReq('POST', '/shop.php', ['deviceId' => 'CYD-DEV1', 'itemType' => 'item', 'itemId' => 'food_apple', 'currentCoins' => 50, 'currentLevel' => 5]);
     check($res['status'] === 200 && ($res['json']['remainingCoins'] ?? 0) === 45, 'shop.php completes valid purchase');
 
     // 8. OTA Check & OTA Download

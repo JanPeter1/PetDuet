@@ -145,6 +145,7 @@ void cyd_storage_load_pet(TamagotchiCoreEngine& engine, uint16_t& recipesCrafted
   if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
 
   uint8_t u8 = 0;
+  uint32_t u32 = 0;
   uint16_t u16 = 0;
   size_t len = sizeof(engine.name);
   char tmpName[16] = "";
@@ -161,6 +162,10 @@ void cyd_storage_load_pet(TamagotchiCoreEngine& engine, uint16_t& recipesCrafted
   if (nvs_get_u8(h, "pet_lv", &u8) == ESP_OK && u8 >= 1) engine.level = u8;
   if (nvs_get_u16(h, "pet_xp", &u16) == ESP_OK) engine.xp = u16;
   if (nvs_get_u16(h, "pet_xp_n", &u16) == ESP_OK && u16 >= 50) engine.xpNext = u16;
+  // Progression state: a legacy save without the key counts as "setup done"
+  if (nvs_get_u8(h, "pet_setup", &u8) == ESP_OK) engine.setupDone = (u8 != 0);
+  else engine.setupDone = true;
+  if (nvs_get_u32(h, "pet_seen", &u32) == ESP_OK) engine.seenFeaturesMask = u32;
   if (nvs_get_u16(h, "pet_coins", &u16) == ESP_OK) engine.coins = u16;
   if (nvs_get_u8(h, "pet_warmth", &u8) == ESP_OK) engine.eggWarmth = u8;
   if (nvs_get_u8(h, "pet_hp", &u8) == ESP_OK) engine.stats.health = u8;
@@ -184,7 +189,6 @@ void cyd_storage_load_pet(TamagotchiCoreEngine& engine, uint16_t& recipesCrafted
   if (nvs_get_str(h, "pet_head", tmpHead, &len) == ESP_OK) {
     TamagotchiCoreEngine::copyStr(engine.equippedHead, sizeof(engine.equippedHead), tmpHead);
   }
-  uint32_t u32 = 0;
   if (nvs_get_u32(h, "stk_day", &u32) == ESP_OK) engine.lastLoginDay = u32;
   if (nvs_get_u16(h, "shp_rcp", &u16) == ESP_OK) engine.purchasedRecipeMask = u16;
   if (nvs_get_u16(h, "shp_spl", &u16) == ESP_OK) engine.purchasedSpellMask = u16;
@@ -243,6 +247,7 @@ void cyd_storage_load_pet(TamagotchiCoreEngine& engine, uint16_t& recipesCrafted
     }
   }
   engine.clampAllStats();
+  engine.syncXpNextWithRules();
   nvs_close(h);
 }
 
@@ -257,6 +262,8 @@ void cyd_storage_save_pet(const TamagotchiCoreEngine& engine, uint16_t recipesCr
   nvs_set_u8(h, "pet_lv", engine.level);
   nvs_set_u16(h, "pet_xp", engine.xp);
   nvs_set_u16(h, "pet_xp_n", engine.xpNext);
+  nvs_set_u8(h, "pet_setup", engine.setupDone ? 1 : 0);
+  nvs_set_u32(h, "pet_seen", engine.seenFeaturesMask);
   nvs_set_u16(h, "pet_coins", engine.coins);
   nvs_set_u8(h, "pet_warmth", engine.eggWarmth);
   nvs_set_u8(h, "pet_hp", engine.stats.health);

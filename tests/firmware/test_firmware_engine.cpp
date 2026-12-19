@@ -394,7 +394,7 @@ static void testJsonRuleParser() {
       fileBuf[n] = '\0';
       TamagotchiCoreEngine fullEng;
       CHECK(fullEng.loadRulesJson(fileBuf));
-      CHECK(std::strcmp(fullEng.rules.version, "1.1.0") == 0);
+      CHECK(std::strcmp(fullEng.rules.version, "1.2.1") == 0);
       CHECK(fullEng.rules.foodDefCount == 7);
       CHECK(fullEng.rules.biomeCount == 4);
       CHECK(fullEng.rules.recipeCount == 5);
@@ -696,6 +696,180 @@ static void testAccessoriesAndShopMasks() {
   CHECK(eng.isSpellPurchased("spl_treat_burst"));
 }
 
+static char g_rulesBuf[40960];
+static bool loadRepoRules(TamagotchiCoreEngine& eng) {
+  FILE* f = std::fopen("data/rules.json", "rb");
+  if (!f) return false;
+  size_t n = std::fread(g_rulesBuf, 1, sizeof(g_rulesBuf) - 1, f);
+  std::fclose(f);
+  g_rulesBuf[n] = '\0';
+  return eng.loadRulesJson(g_rulesBuf);
+}
+
+static void testProgressionEventsAndCoopQuests() {
+  // Legacy: default rules lock nothing
+  TamagotchiCoreEngine legacy;
+  CHECK(!legacy.rules.progressionActive);
+  CHECK(legacy.isFeatureUnlocked(FEAT_TRADE));
+  CHECK(legacy.rules.eventCount == 0 && legacy.rules.questCount == 0);
+
+  TamagotchiCoreEngine eng;
+  CHECK(loadRepoRules(eng));
+  CHECK(eng.rules.progressionActive);
+  CHECK(eng.rules.unlockCount == 17);
+  CHECK(eng.rules.firstUseBonusXp == 10);
+  CHECK(eng.rules.earlyXpCount == 10 && eng.rules.earlyXp[0] == 60 && eng.rules.earlyXp[9] == 1000);
+  CHECK(eng.rules.eventCount == 10);
+  CHECK(eng.rules.questCount == 5);
+  CHECK(eng.rules.questTimeLimitSec == 1200);
+  CHECK(eng.rules.basicFoodHunger == 15 && eng.rules.basicFoodMaxHunger == 90);
+
+  // Ladder
+  eng.level = 1;
+  CHECK(eng.isFeatureUnlocked(FEAT_FEED) && eng.isFeatureUnlocked(FEAT_CHAT));
+  CHECK(!eng.isFeatureUnlocked(FEAT_BATH) && !eng.isFeatureUnlocked(FEAT_MAGIC));
+  uint8_t idx[8]; uint8_t nl = 0;
+  CHECK(eng.getNextUnlocks(idx, 8, &nl) == 2 && nl == 2);
+  eng.level = 6;
+  CHECK(eng.isFeatureUnlocked(FEAT_MAGIC) && eng.isFeatureUnlocked(FEAT_COOP_QUEST));
+  CHECK(!eng.isFeatureUnlocked(FEAT_TRADE));
+  CHECK(eng.getNewUnlocks(5, idx, 8) == 2);
+
+  // XP curve + first use bonus + basic food
+  TamagotchiCoreEngine e2;
+  CHECK(loadRepoRules(e2));
+  std::strcpy(e2.phase, "Baby");
+  e2.syncXpNextWithRules();
+  CHECK(e2.xpNext == 60);
+  e2.stats.hunger = 50;
+  CHECK(e2.feedBasic());
+  CHECK(e2.stats.hunger == 65);
+  CHECK(e2.xp == 15);          // 5 basic + 10 first-use bonus
+  CHECK(!e2.feedBasic());      // cooldown
+  e2.clearCooldowns();
+  CHECK(e2.feedBasic());
+  CHECK(e2.xp == 20);          // no second bonus
+  e2.clearCooldowns();
+  e2.stats.hunger = 95;
+  CHECK(!e2.feedBasic());
+  e2.xp = 55; e2.addXP(10);
+  CHECK(e2.level == 2 && e2.xpNext == 90);
+
+  // Events
+  TamagotchiCoreEngine e3;
+  CHECK(loadRepoRules(e3));
+  std::strcpy(e3.phase, "Baby");
+  e3.level = 2;
+  int8_t ev = e3.rollEvent();
+  CHECK(ev >= 0 && !e3.rules.events[ev].coop && e3.rules.events[ev].minLevel <= 2);
+  e3.stats.happiness = 50;
+  int8_t bf = e3.findEventIdx("evt_butterfly");
+  CHECK(bf >= 0);
+  e3.triggerEvent(bf);
+  CHECK(e3.stats.happiness == 58 && e3.popPendingEvent() == bf && e3.popPendingEvent() == -1);
+  CHECK(e3.eventCooldownLeft == 120);
+  CHECK(!e3.receiveCoopEvent("evt_butterfly")); // solo event is not accepted as coop
+
+  // Co-op quest
+  TamagotchiCoreEngine a, b;
+  CHECK(loadRepoRules(a));
+  CHECK(loadRepoRules(b));
+  std::strcpy(a.phase, "Baby"); std::strcpy(b.phase, "Baby");
+  a.level = 6; b.level = 6;
+  a.partnerLevel = 6; b.partnerLevel = 4;
+  CHECK(!b.startCoopQuest(0));                    // partner too low
+  b.partnerLevel = 6;
+  int qi = -1;
+  for (uint8_t i = 0; i < a.rules.questCount; i++) if (std::strcmp(a.rules.quests[i].id, "cq_picnic") == 0) qi = i;
+  CHECK(qi >= 0);
+  CHECK(a.startCoopQuest((uint8_t)qi));
+  EngineOutMsg m;
+  CHECK(a.popOutbox(m) && m.kind == OUT_QUEST_START);
+  CHECK(std::strcmp(m.arg, "cq_picnic|1200") == 0);
+  CHECK(b.receiveCoopQuestStart("cq_picnic", 1200));
+  CHECK(!b.receiveCoopQuestStart("cq_picnic", 1200)); // already running
+  uint16_t coinsA = a.coins, coinsB = b.coins;
+  a.stats.hunger = 10; b.stats.hunger = 10;
+  a.feed(); a.clearCooldowns(); a.feed(); a.clearCooldowns(); a.feed(); // 3rd is capped at target 2
+  CHECK(a.quest.progressMe == 2);
+  int sent = 0;
+  while (a.popOutbox(m)) { if (m.kind == OUT_QUEST_PROGRESS) { sent++; b.receiveCoopProgress("cq_picnic", "feed"); } }
+  CHECK(sent == 2 && b.quest.progressPartner == 2);
+  CHECK(a.quest.status == 1);                          // partner not done yet
+  b.feed(); b.clearCooldowns(); b.feed();
+  while (b.popOutbox(m)) { if (m.kind == OUT_QUEST_PROGRESS) a.receiveCoopProgress("cq_picnic", "feed"); }
+  CHECK(a.quest.status == 2 && b.quest.status == 2);
+  CHECK(a.coins >= coinsA + 50 && b.coins >= coinsB + 50);
+  // Expiry
+  TamagotchiCoreEngine x;
+  CHECK(loadRepoRules(x));
+  std::strcpy(x.phase, "Baby");
+  x.level = 6; x.partnerLevel = 6;
+  CHECK(x.startCoopQuest((uint8_t)qi));
+  x.tickQuest(1199);
+  CHECK(x.quest.status == 1);
+  x.tickQuest(5);
+  CHECK(x.quest.status == 3);
+  x.clearFinishedQuest();
+  CHECK(x.quest.status == 0);
+
+  // Persistence of setupDone/seenFeatures via cloud save
+  TamagotchiCoreEngine s1, s2;
+  CHECK(loadRepoRules(s1));
+  s1.setupDone = false; s1.seenFeaturesMask = 0x15;
+  static char buf[8192];
+  size_t len = s1.serializeCloudSaveJson(buf, sizeof(buf), "CYD-DEV1", "Elena", 0, 0, 0, 0, "2.1.4");
+  CHECK(len > 100);
+  uint16_t r1 = 0, r2 = 0, r3 = 0, r4 = 0;
+  char tn[24] = "";
+  uint32_t ts = 0;
+  CHECK(s2.parseCloudRestoreJson(buf, r1, r2, r3, r4, tn, sizeof(tn), &ts));
+  CHECK(!s2.setupDone && s2.seenFeaturesMask == 0x15);
+}
+
+static void testCooldownsAndLongJobs() {
+  // Legacy rules: no cooldowns, nothing changes
+  TamagotchiCoreEngine legacy;
+  CHECK(legacy.feed() && legacy.feed() && legacy.play() && legacy.play() && legacy.clean() && legacy.clean());
+
+  TamagotchiCoreEngine eng;
+  CHECK(loadRepoRules(eng));
+  std::strcpy(eng.phase, "Baby");
+  CHECK(eng.rules.cooldownSec[CD_FEED] == 30 && eng.rules.cooldownSec[CD_PLAY] == 45);
+  CHECK(eng.rules.cooldownSec[CD_BATH] == 60 && eng.rules.cooldownSec[CD_TREAT] == 60);
+  CHECK(eng.rules.jobs[0].durationSec == 300 && eng.rules.jobs[3].durationSec == 1800);
+
+  uint16_t xp0 = eng.xp;
+  CHECK(eng.play());
+  uint16_t xp1 = eng.xp;
+  CHECK(xp1 > xp0);
+  CHECK(!eng.play());                         // blocked, no reward
+  CHECK(eng.xp == xp1);
+  CHECK(eng.cooldownRemaining(CD_PLAY) == 45);
+  CHECK(eng.feed());                          // other actions are independent
+  CHECK(!eng.feed());
+  CHECK(eng.clean());                         // first bath ok
+  CHECK(!eng.clean());
+
+  eng.tick(30);
+  CHECK(eng.cooldownRemaining(CD_FEED) == 0 && eng.cooldownReady(CD_FEED));
+  CHECK(eng.cooldownRemaining(CD_PLAY) == 15);
+  CHECK(!eng.play());
+  eng.tick(20);
+  CHECK(eng.play());
+
+  // feedWithItem is gated by the same feed cooldown and keeps the item
+  eng.clearCooldowns();
+  CHECK(eng.feedWithItem("food_apple").success);
+  uint8_t apples = eng.getItemQuantity("food_apple");
+  CHECK(!eng.feedWithItem("food_apple").success);
+  CHECK(eng.getItemQuantity("food_apple") == apples);
+
+  // treat helper (used by the UI) starts and respects its cooldown
+  CHECK(eng.tryUseCooldown(CD_TREAT));
+  CHECK(!eng.tryUseCooldown(CD_TREAT));
+}
+
 int main() {
   testStartingStateAndInventory();
   testFeedingSatietyAndSickness();
@@ -707,6 +881,8 @@ int main() {
   testWasteCareMistakesAndBranching();
   testSleepSeasonsAndStreakRollover();
   testAccessoriesAndShopMasks();
+  testProgressionEventsAndCoopQuests();
+  testCooldownsAndLongJobs();
 
   std::printf("[Firmware Unit Tests] Executed: %d assertions | Failed: %d\n",
               g_testsRun, g_testsFailed);

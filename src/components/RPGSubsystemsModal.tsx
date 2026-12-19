@@ -3,6 +3,7 @@ import { PetState, Recipe, Job, MagicSpell, InventoryItem } from '../types/pet';
 import { RECIPES, JOBS, SPELLS, CATALOG_ITEMS, SHOP_ITEMS_CATALOG, ShopCatalogItem } from '../utils/petLogic';
 import { cydAudio } from '../utils/audio';
 import { translations, Language } from '../utils/i18n';
+import { FeatureId, isFeatureUnlocked } from '../engine/progression';
 
 export type RPGModalTab = 'stats' | 'recipes' | 'jobs' | 'magic' | 'inventory' | 'shop' | 'missions';
 
@@ -52,7 +53,21 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
   onTriggerCoopCast,
 }) => {
   const t = translations[language] || translations.de;
-  const [activeTab, setActiveTab] = useState<RPGModalTab>(initialTab);
+  // Tabs unlock level by level (rules.json progression.unlocks); locked tabs fall back to 'stats'
+  const TAB_FEATURE: Partial<Record<RPGModalTab, FeatureId>> = {
+    recipes: 'cook',
+    jobs: 'jobs',
+    magic: 'magic',
+    inventory: 'inventory',
+    shop: 'shop',
+    missions: 'daily_bonus',
+  };
+  const tabUnlocked = (tab: RPGModalTab) => {
+    const feature = TAB_FEATURE[tab];
+    return !feature || isFeatureUnlocked(pet.level, feature);
+  };
+  const [activeTab, setActiveTabRaw] = useState<RPGModalTab>(() => (tabUnlocked(initialTab) ? initialTab : 'stats'));
+  const setActiveTab = (tab: RPGModalTab) => setActiveTabRaw(tabUnlocked(tab) ? tab : 'stats');
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -183,6 +198,7 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
           >
             <span>📊</span> {t.tabStats}
           </button>
+          {tabUnlocked('recipes') && (
           <button
             onClick={() => {
               cydAudio.click();
@@ -196,6 +212,8 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
           >
             <span>🍳</span> {t.tabRecipes}
           </button>
+          )}
+          {tabUnlocked('jobs') && (
           <button
             onClick={() => {
               cydAudio.click();
@@ -209,6 +227,8 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
           >
             <span>🧺</span> {t.tabJobs}
           </button>
+          )}
+          {tabUnlocked('magic') && (
           <button
             onClick={() => {
               cydAudio.click();
@@ -222,6 +242,8 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
           >
             <span>✨</span> {t.tabMagic}
           </button>
+          )}
+          {tabUnlocked('inventory') && (
           <button
             onClick={() => {
               cydAudio.click();
@@ -235,6 +257,8 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
           >
             <span>🎒</span> {t.tabGear}
           </button>
+          )}
+          {tabUnlocked('shop') && (
           <button
             onClick={() => {
               cydAudio.click();
@@ -248,6 +272,8 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
           >
             <span>🛒</span> {t.tabShop}
           </button>
+          )}
+          {tabUnlocked('missions') && (
           <button
             onClick={() => {
               cydAudio.click();
@@ -264,6 +290,7 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
               <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-1.5 right-1.5 animate-pulse" />
             )}
           </button>
+          )}
 
         </div>
 
@@ -590,12 +617,14 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
                 </div>
               </div>
 
-              {/* Sub-Screen Shortcuts */}
+              {/* Sub-Screen Shortcuts (hidden until the first subsystem unlocks) */}
+              {(tabUnlocked('inventory') || tabUnlocked('jobs')) && (
               <div className="pt-2">
                 <div className="text-[11px] font-semibold text-slate-400 mb-2 uppercase tracking-wider font-mono">
                   {language === 'de' ? 'Schnellzugriff auf Subsysteme:' : 'Subsystem Shortcuts:'}
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {tabUnlocked('inventory') && (
                   <button
                     onClick={() => {
                       cydAudio.click();
@@ -607,7 +636,9 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
                     <span className="text-xs text-slate-300 font-medium mt-1">{t.tabGear}</span>
                     <span className="text-[10px] text-slate-500">{pet.inventory.length} {language === 'de' ? 'Objekte' : 'Items'}</span>
                   </button>
+                  )}
 
+                  {tabUnlocked('jobs') && (
                   <button
                     onClick={() => {
                       cydAudio.click();
@@ -619,7 +650,9 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
                     <span className="text-xs text-slate-300 font-medium mt-1">{t.tabJobs}</span>
                     <span className="text-[10px] text-slate-500">{JOBS.length} {language === 'de' ? 'Berufe' : 'Jobs'}</span>
                   </button>
+                  )}
 
+                  {tabUnlocked('magic') && (
                   <button
                     onClick={() => {
                       cydAudio.click();
@@ -631,7 +664,9 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
                     <span className="text-xs text-slate-300 font-medium mt-1">{t.tabMagic}</span>
                     <span className="text-[10px] text-slate-500">{SPELLS.length} {language === 'de' ? 'Zauber' : 'Spells'}</span>
                   </button>
+                  )}
 
+                  {tabUnlocked('recipes') && (
                   <button
                     onClick={() => {
                       cydAudio.click();
@@ -643,7 +678,9 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
                     <span className="text-xs text-slate-300 font-medium mt-1">{t.tabRecipes}</span>
                     <span className="text-[10px] text-slate-500">{recipes.length} {language === 'de' ? 'Rezepte' : 'Recipes'}</span>
                   </button>
+                  )}
 
+                  {tabUnlocked('shop') && (
                   <button
                     onClick={() => {
                       cydAudio.click();
@@ -655,8 +692,10 @@ export const RPGSubsystemsModal: React.FC<RPGSubsystemsModalProps> = ({
                     <span className="text-xs text-slate-300 font-medium mt-1">{t.tabShop}</span>
                     <span className="text-[10px] text-amber-400 font-mono">🪙 {pet.coins}</span>
                   </button>
+                  )}
                 </div>
               </div>
+              )}
             </div>
           )}
 
