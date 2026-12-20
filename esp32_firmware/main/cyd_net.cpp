@@ -1230,9 +1230,10 @@ int cyd_net_check_ota(
   }
 
   const char* activeRulesVer = (strlen(engine.rules.version) > 0) ? engine.rules.version : RULES_VERSION;
-  char path[160];
-  snprintf(path, sizeof(path), OTA_CHECK_ENDPOINT "?device=%s&fw_version=%s&rules_version=%s",
-           cfg.deviceId, FIRMWARE_VERSION, activeRulesVer);
+  char path[176];
+  // Only the active UI language is downloaded (slim rules.<lang>.json incl. descriptions)
+  snprintf(path, sizeof(path), OTA_CHECK_ENDPOINT "?device=%s&fw_version=%s&rules_version=%s&lang=%s",
+           cfg.deviceId, FIRMWARE_VERSION, activeRulesVer, LANG_DE ? "de" : "en");
   char url[320];
   format_server_url(cfg.serverUrl, path, url, sizeof(url));
 

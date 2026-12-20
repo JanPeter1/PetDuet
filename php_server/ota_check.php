@@ -23,6 +23,12 @@ $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $device_id     = $_GET['device']        ?? ($input['deviceId'] ?? 'CYD-DEV1');
 $client_fw     = $_GET['fw_version']    ?? ($input['fwVersion'] ?? '1.0.0');
 $client_rules  = $_GET['rules_version'] ?? ($input['rulesVersion'] ?? '1.0.0');
+// Optional device language (en|de): the ESP32 only needs ONE language, so it gets the slim
+// per-language rules file. Clients without `lang` keep receiving the full bilingual rules.json.
+$lang = strtolower((string)($_GET['lang'] ?? ($input['lang'] ?? '')));
+if ($lang !== 'en' && $lang !== 'de') {
+    $lang = '';
+}
 
 // Manifest details
 $fw_manifest    = $manifest['firmware'] ?? [
@@ -39,13 +45,20 @@ $rules_manifest = $manifest['rules'] ?? [
     'sha256'         => '3a7b51f089cbde7e62a39281a1795b2d87e0fa0c88344f62e879008bc215018e'
 ];
 
+if ($lang !== '' && isset($manifest['rules_' . $lang])) {
+    $rules_manifest = $manifest['rules_' . $lang];
+}
+
 // Semver comparison helper
 function is_newer_version($latest, $current) {
     return version_compare($latest, $current, '>');
 }
 
 $fw_available    = is_newer_version($fw_manifest['latest_version'], $client_fw);
-$rules_available = is_newer_version($rules_manifest['latest_version'], $client_rules);
+// Per-language files carry "<ver>-<lang>"; any difference (new version OR language switch) updates.
+$rules_available = ($lang !== '' && isset($manifest['rules_' . $lang]))
+    ? ($rules_manifest['latest_version'] !== $client_rules)
+    : is_newer_version($rules_manifest['latest_version'], $client_rules);
 
 $response = [
     'status'                 => 'success',
@@ -65,6 +78,7 @@ $response = [
 
     // Dynamic Rule File OTA (SPIFFS Hot-Reload without reboot)
     'rules_update_available' => $rules_available,
+    'rules_lang'             => $lang !== '' ? $lang : 'full',
     'rules_version'          => $rules_manifest['latest_version'],
     'rules_url'              => $rules_manifest['download_url'],
     'rules_size'             => (int)$rules_manifest['file_size'],

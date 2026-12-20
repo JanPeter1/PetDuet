@@ -125,6 +125,7 @@ ESP32 CYD 1 ←[WebSocket]→ PHP Server (Relay + SQLite) ←[WebSocket]→ ESP3
 - Keys use camelCase for ArduinoJson + PHP `json_decode` compatibility
 - Features unlock level by level (`progression.unlocks`); `min_level` of jobs/recipes/spells/shop items must follow that ladder. The web simulator keeps its own catalogs in `src/utils/petLogic.ts` - change levels in both places.
 - `rules.json` must stay below the firmware OTA buffer (36,864 bytes, `cyd_net.cpp`); after changing it update `php_server/ota_manifest.json` (version, size, sha256) and copy the file to all four locations (`data/`, `src/engine/config/`, `esp32_firmware/`, `php_server/`).
+- After changing `data/rules.json` (and copying it to the four locations) run `python3 tools/build_device_rules.py`: it writes `php_server/rules.en.json` / `rules.de.json` (single-language device files, `lang` param of `ota_check.php`/`ota_download.php`) and refreshes the manifest entries `rules`, `rules_en`, `rules_de`. The ESP32 loads only its own language (`engine.descPreferDe`).
 - Logic tests for unlocks/events/quests: `node tests/web/run_progression_check.mjs`
 
 ## Common Development Tasks

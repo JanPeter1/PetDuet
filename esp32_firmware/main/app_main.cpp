@@ -250,6 +250,7 @@ extern "C" void app_main(void) {
   strcpy(s_app.friendPet.linkMode, "OFF");
   strcpy(s_app.friendPet.speechBalloon, "Hello Buddy!");
 
+  s_app.engine.descPreferDe = (LANG_DE != 0);
   cyd_storage_load_rules(s_app.engine);
   bool hasLocalSave = cyd_storage_has_pet_save();
   if (hasLocalSave) {

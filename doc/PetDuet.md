@@ -274,7 +274,8 @@ Co-op events require the `coop_events` unlock and **both** pets to reach the eve
 ### 7. Implementation Status & Open Work
 | Part | Status |
 |---|---|
-| `rules.json` v1.2.0 (all four copies, OTA manifest) | done |
+| `rules.json` v1.2.2 (all four copies, OTA manifest) | done |
+| Per-language device rules `rules.en.json` / `rules.de.json` (`tools/build_device_rules.py`, `ota_check.php?lang=`) | done |
 | Web simulator (`src/engine/progression.ts`, setup wizard, progressive UI, events, quests) | done |
 | PHP `shop.php` level enforcement | works via the new `min_level` values |
 | C++ `TamagotchiCoreEngine.h` (unlock checks, event roll, quest state, first-use bonus, early XP curve, basic food, outbox) | done – mirrors `progression.ts`; host tests in `tests/firmware/test_firmware_engine.cpp` |
@@ -585,6 +586,7 @@ The button columns above show the **full** layout. In play, only unlocked button
 To ensure that both ESP32 Cheap Yellow Displays can be maintained and updated seamlessly without requiring physical USB cable disconnections, PetDuet incorporates a dual-tier over-the-air update architecture:
 1. **Binary Firmware OTA:** Hardware-enforced A/B dual partition switching with automatic rollback on boot failure.
 2. **Dynamic Rule File OTA (`rules.json`):** Hot-reloaded configuration updates distributed via the PHP server without interrupting gameplay or requiring a firmware re-flash.
+   - **Per-language device files:** `data/rules.json` stays bilingual (`X` / `X_de`). The ESP32 loads only its UI language: `tools/build_device_rules.py` generates the compact `php_server/rules.en.json` and `php_server/rules.de.json` (about 19 KB each, version `<ver>-<lang>`, descriptions shortened to 78 chars) and the `rules_en` / `rules_de` manifest entries. The firmware sends `&lang=de|en` to `ota_check.php`; the server answers with that file's version, size and SHA256 and `ota_download.php?type=rules&lang=..` streams it. A language switch changes the version string and therefore triggers a re-download. Clients without `lang` still get the full file. Run the script after every change of `data/rules.json`.
 
 ```
                               ┌──────────────────────────────────────────────┐

@@ -116,6 +116,7 @@ struct EngineRecipe {
   char id[16]           = "";
   char name[24]         = "";
   char name_de[24]      = "";
+  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
   char resultItemId[20] = "";
   uint8_t minLevel      = 1;
   EngineRecipeIngredient ingredients[4];
@@ -132,6 +133,7 @@ struct EngineJob {
   char id[16]            = "";
   char name[28]          = "";
   char name_de[28]       = "";
+  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
   uint8_t minLevel       = 1;
   uint8_t energyCost     = 15;
   uint16_t durationSec   = 60;
@@ -149,6 +151,7 @@ struct EngineSpell {
   char id[24]          = "";
   char name[24]        = "";
   char name_de[24]     = "";
+  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
   uint8_t minLevel     = 1;
   uint8_t manaCost     = 15;
   uint8_t target       = 0; // 0 = self, 1 = friend, 2 = both
@@ -178,6 +181,7 @@ struct EngineShopItem {
   char id[20]           = "";
   char name[24]         = "";
   char name_de[24]      = "";
+  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
   uint16_t cost         = 10;
   uint8_t minLevel      = 1;
   uint8_t category      = 0; // 0 = food, 1 = material, 2 = potion, 3 = accessory
@@ -195,6 +199,7 @@ struct EngineShopRecipe {
   char id[20]       = "";
   char name[24]     = "";
   char name_de[24]  = "";
+  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
   uint16_t cost     = 50;
   uint8_t minLevel  = 2;
   char recipeId[20] = "";
@@ -204,6 +209,7 @@ struct EngineShopSpell {
   char id[24]       = "";
   char name[24]     = "";
   char name_de[24]  = "";
+  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
   uint16_t cost     = 75;
   uint8_t minLevel  = 3;
   uint8_t manaCost  = 25;
@@ -1385,6 +1391,7 @@ public:
             if (std::strcmp(rk, "id") == 0) rfc.readString(r.id, sizeof(r.id));
             else if (std::strcmp(rk, "name") == 0) rfc.readString(r.name, sizeof(r.name));
             else if (std::strcmp(rk, "name_de") == 0) rfc.readString(r.name_de, sizeof(r.name_de));
+            else if (std::strncmp(rk, "description", 11) == 0) readDescription(rk, rfc, r.desc, sizeof(r.desc));
             else if (std::strcmp(rk, "result_item_id") == 0) rfc.readString(r.resultItemId, sizeof(r.resultItemId));
             else if (std::strcmp(rk, "min_level") == 0 && rfc.readDouble(dv)) r.minLevel = (uint8_t)engineMax(1, (int)dv);
             else if (std::strcmp(rk, "ingredients") == 0) {
@@ -1427,6 +1434,7 @@ public:
             if (std::strcmp(jk, "id") == 0) jfc.readString(jb.id, sizeof(jb.id));
             else if (std::strcmp(jk, "name") == 0) jfc.readString(jb.name, sizeof(jb.name));
             else if (std::strcmp(jk, "name_de") == 0) jfc.readString(jb.name_de, sizeof(jb.name_de));
+            else if (std::strncmp(jk, "description", 11) == 0) readDescription(jk, jfc, jb.desc, sizeof(jb.desc));
             else if (std::strcmp(jk, "min_level") == 0 && jfc.readDouble(dv)) jb.minLevel = (uint8_t)engineMax(1, (int)dv);
             else if (std::strcmp(jk, "energy_cost") == 0 && jfc.readDouble(dv)) jb.energyCost = (uint8_t)dv;
             else if (std::strcmp(jk, "duration_seconds") == 0 && jfc.readDouble(dv)) jb.durationSec = (uint16_t)engineMax(5, (int)dv);
@@ -1476,6 +1484,7 @@ public:
             if (std::strcmp(sk, "id") == 0) sfc.readString(sp.id, sizeof(sp.id));
             else if (std::strcmp(sk, "name") == 0) sfc.readString(sp.name, sizeof(sp.name));
             else if (std::strcmp(sk, "name_de") == 0) sfc.readString(sp.name_de, sizeof(sp.name_de));
+            else if (std::strncmp(sk, "description", 11) == 0) readDescription(sk, sfc, sp.desc, sizeof(sp.desc));
             else if (std::strcmp(sk, "min_level") == 0 && sfc.readDouble(dv)) sp.minLevel = (uint8_t)engineMax(1, (int)dv);
             else if (std::strcmp(sk, "mana_cost") == 0 && sfc.readDouble(dv)) sp.manaCost = (uint8_t)dv;
             else if (std::strcmp(sk, "target") == 0) {
@@ -1701,6 +1710,7 @@ public:
                 if (std::strcmp(ik, "id") == 0) ifc.readString(it.id, sizeof(it.id));
                 else if (std::strcmp(ik, "name") == 0) ifc.readString(it.name, sizeof(it.name));
                 else if (std::strcmp(ik, "name_de") == 0) ifc.readString(it.name_de, sizeof(it.name_de));
+                else if (std::strncmp(ik, "description", 11) == 0) readDescription(ik, ifc, it.desc, sizeof(it.desc));
                 else if ((std::strcmp(ik, "price_coins") == 0 || std::strcmp(ik, "cost") == 0) && ifc.readDouble(dv)) it.cost = (uint16_t)dv;
                 else if (std::strcmp(ik, "min_level") == 0 && ifc.readDouble(dv)) it.minLevel = (uint8_t)engineMax(1, (int)dv);
                 else if (std::strcmp(ik, "category") == 0) {
@@ -1737,6 +1747,7 @@ public:
                 if (std::strcmp(rk, "id") == 0) rfc.readString(sr.id, sizeof(sr.id));
                 else if (std::strcmp(rk, "name") == 0) rfc.readString(sr.name, sizeof(sr.name));
                 else if (std::strcmp(rk, "name_de") == 0) rfc.readString(sr.name_de, sizeof(sr.name_de));
+                else if (std::strncmp(rk, "description", 11) == 0) readDescription(rk, rfc, sr.desc, sizeof(sr.desc));
                 else if ((std::strcmp(rk, "price_coins") == 0 || std::strcmp(rk, "cost") == 0) && rfc.readDouble(dv)) sr.cost = (uint16_t)dv;
                 else if (std::strcmp(rk, "min_level") == 0 && rfc.readDouble(dv)) sr.minLevel = (uint8_t)engineMax(1, (int)dv);
               });
@@ -1756,6 +1767,7 @@ public:
                 if (std::strcmp(sk, "id") == 0) sfc.readString(ss.id, sizeof(ss.id));
                 else if (std::strcmp(sk, "name") == 0) sfc.readString(ss.name, sizeof(ss.name));
                 else if (std::strcmp(sk, "name_de") == 0) sfc.readString(ss.name_de, sizeof(ss.name_de));
+                else if (std::strncmp(sk, "description", 11) == 0) readDescription(sk, sfc, ss.desc, sizeof(ss.desc));
                 else if ((std::strcmp(sk, "price_coins") == 0 || std::strcmp(sk, "cost") == 0) && sfc.readDouble(dv)) ss.cost = (uint16_t)dv;
                 else if (std::strcmp(sk, "min_level") == 0 && sfc.readDouble(dv)) ss.minLevel = (uint8_t)engineMax(1, (int)dv);
                 else if (std::strcmp(sk, "mana_cost") == 0 && sfc.readDouble(dv)) ss.manaCost = (uint8_t)dv;
@@ -2319,6 +2331,20 @@ public:
   // --------------------------------------------------------------------------
   // Progression: level-based feature unlocks (mirror of progression.ts)
   // --------------------------------------------------------------------------
+  // Device language for descriptions. Device rules files (rules_<lang>.json) carry the text in
+  // "description"; the full rules.json has "description" (EN) + "description_de".
+  bool descPreferDe = false;
+
+  void readDescription(const char* key, EngineJsonCursor& c, char* dst, size_t cap) {
+    bool isDe = (key[11] != '\0'); // "description_de"
+    if (isDe) {
+      if (!descPreferDe) return;     // value is skipped automatically
+    } else if (descPreferDe && dst[0] != '\0') {
+      return;                        // German already set
+    }
+    c.readString(dst, cap);
+  }
+
   void resetProgressionRules() {
     rules.progressionActive = false;
     rules.firstUseBonusXp = 0;
