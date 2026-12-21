@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'data', 'rules.json')
 COPIES = ['src/engine/config/rules.json', 'esp32_firmware/rules.json', 'php_server/rules.json']
 MANIFEST = os.path.join(ROOT, 'php_server', 'ota_manifest.json')
-DESC_MAX = 78  # firmware: char desc[80]
+DESC_MAX = 62  # firmware: char desc[64]
 
 
 def shorten(text, limit=DESC_MAX):

@@ -2374,7 +2374,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       snprintf(rowTxt, sizeof(rowTxt), "%s (Lv%u)", jName, (unsigned)job.minLevel);
       format_job_detail(job, detail, sizeof(detail));
       uint32_t col = (eng.level >= job.minLevel) ? JOB_COLS[j % 4] : 0x334155;
-      add_modal_card_d(body, rowTxt, job.desc, detail, col, on_job_start_cb, (int)j);
+      add_modal_card(body, rowTxt, detail, col, on_job_start_cb, (int)j);
     }
   } else if (tab == TAB_MAGIC) {
     lv_obj_t* mpL = lv_label_create(body);
@@ -2390,7 +2390,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       snprintf(rowTxt, sizeof(rowTxt), "%s (%uMP, Lv%u)", spName, (unsigned)sp.manaCost, (unsigned)sp.minLevel);
       format_spell_detail(sp, detail, sizeof(detail));
       uint32_t col = (eng.level >= sp.minLevel) ? SPELL_COLS[m % 5] : 0x334155;
-      add_modal_card_d(body, rowTxt, sp.desc, detail, col, on_magic_action_cb, (int)m);
+      add_modal_card(body, rowTxt, detail, col, on_magic_action_cb, (int)m);
     }
     add_modal_card(body, LANG_DE ? "Magie erforschen" : "Research Magic",
                    LANG_DE ? "-15 Energie > +15 Mana, +35 XP" : "-15 Energy > +15 Mana, +35 XP",

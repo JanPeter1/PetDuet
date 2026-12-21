@@ -891,7 +891,7 @@ static void testLanguageRules() {
   CHECK(std::strstr(de.rules.version, "-de") != nullptr);
   CHECK(de.rules.recipeCount == 5 && de.rules.shopItemCount > 0);
   CHECK(de.rules.recipes[0].desc[0] != '\0');
-  CHECK(std::strlen(de.rules.recipes[0].desc) <= 79);
+  CHECK(std::strlen(de.rules.recipes[0].desc) <= 63);
   CHECK(de.rules.progressionActive && de.rules.unlockCount == 17 && de.rules.eventCount == 10);
 
   TamagotchiCoreEngine en;

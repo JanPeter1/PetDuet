@@ -116,7 +116,7 @@ struct EngineRecipe {
   char id[16]           = "";
   char name[24]         = "";
   char name_de[24]      = "";
-  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
+  char desc[64]          = "";   // description in the device language (rules_<lang>.json)
   char resultItemId[20] = "";
   uint8_t minLevel      = 1;
   EngineRecipeIngredient ingredients[4];
@@ -133,7 +133,6 @@ struct EngineJob {
   char id[16]            = "";
   char name[28]          = "";
   char name_de[28]       = "";
-  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
   uint8_t minLevel       = 1;
   uint8_t energyCost     = 15;
   uint16_t durationSec   = 60;
@@ -151,7 +150,6 @@ struct EngineSpell {
   char id[24]          = "";
   char name[24]        = "";
   char name_de[24]     = "";
-  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
   uint8_t minLevel     = 1;
   uint8_t manaCost     = 15;
   uint8_t target       = 0; // 0 = self, 1 = friend, 2 = both
@@ -181,7 +179,7 @@ struct EngineShopItem {
   char id[20]           = "";
   char name[24]         = "";
   char name_de[24]      = "";
-  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
+  char desc[64]          = "";   // description in the device language (rules_<lang>.json)
   uint16_t cost         = 10;
   uint8_t minLevel      = 1;
   uint8_t category      = 0; // 0 = food, 1 = material, 2 = potion, 3 = accessory
@@ -199,7 +197,7 @@ struct EngineShopRecipe {
   char id[20]       = "";
   char name[24]     = "";
   char name_de[24]  = "";
-  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
+  char desc[64]          = "";   // description in the device language (rules_<lang>.json)
   uint16_t cost     = 50;
   uint8_t minLevel  = 2;
   char recipeId[20] = "";
@@ -209,7 +207,7 @@ struct EngineShopSpell {
   char id[24]       = "";
   char name[24]     = "";
   char name_de[24]  = "";
-  char desc[80]          = "";   // description in the device language (rules_<lang>.json)
+  char desc[64]          = "";   // description in the device language (rules_<lang>.json)
   uint16_t cost     = 75;
   uint8_t minLevel  = 3;
   uint8_t manaCost  = 25;
@@ -1434,7 +1432,6 @@ public:
             if (std::strcmp(jk, "id") == 0) jfc.readString(jb.id, sizeof(jb.id));
             else if (std::strcmp(jk, "name") == 0) jfc.readString(jb.name, sizeof(jb.name));
             else if (std::strcmp(jk, "name_de") == 0) jfc.readString(jb.name_de, sizeof(jb.name_de));
-            else if (std::strncmp(jk, "description", 11) == 0) readDescription(jk, jfc, jb.desc, sizeof(jb.desc));
             else if (std::strcmp(jk, "min_level") == 0 && jfc.readDouble(dv)) jb.minLevel = (uint8_t)engineMax(1, (int)dv);
             else if (std::strcmp(jk, "energy_cost") == 0 && jfc.readDouble(dv)) jb.energyCost = (uint8_t)dv;
             else if (std::strcmp(jk, "duration_seconds") == 0 && jfc.readDouble(dv)) jb.durationSec = (uint16_t)engineMax(5, (int)dv);
@@ -1484,7 +1481,6 @@ public:
             if (std::strcmp(sk, "id") == 0) sfc.readString(sp.id, sizeof(sp.id));
             else if (std::strcmp(sk, "name") == 0) sfc.readString(sp.name, sizeof(sp.name));
             else if (std::strcmp(sk, "name_de") == 0) sfc.readString(sp.name_de, sizeof(sp.name_de));
-            else if (std::strncmp(sk, "description", 11) == 0) readDescription(sk, sfc, sp.desc, sizeof(sp.desc));
             else if (std::strcmp(sk, "min_level") == 0 && sfc.readDouble(dv)) sp.minLevel = (uint8_t)engineMax(1, (int)dv);
             else if (std::strcmp(sk, "mana_cost") == 0 && sfc.readDouble(dv)) sp.manaCost = (uint8_t)dv;
             else if (std::strcmp(sk, "target") == 0) {
