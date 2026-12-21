@@ -2389,7 +2389,8 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       sanitize_lvgl_text(PICK_RULE_NAME(job), jName, sizeof(jName));
       snprintf(rowTxt, sizeof(rowTxt), "%s (Lv%u)", jName, (unsigned)job.minLevel);
       format_job_detail(job, detail, sizeof(detail));
-      uint32_t col = (eng.level >= job.minLevel) ? JOB_COLS[j % 4] : 0x334155;
+      // Level too low = dark grey; unlocked but not enough energy = greyed out
+      uint32_t col = (eng.level < job.minLevel) ? 0x334155 : (eng.stats.energy < job.energyCost ? 0x475569 : JOB_COLS[j % 4]);
       add_modal_card(body, rowTxt, detail, col, on_job_start_cb, (int)j);
     }
   } else if (tab == TAB_MAGIC) {
@@ -2405,12 +2406,13 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       sanitize_lvgl_text(PICK_RULE_NAME(sp), spName, sizeof(spName));
       snprintf(rowTxt, sizeof(rowTxt), "%s (%uMP, Lv%u)", spName, (unsigned)sp.manaCost, (unsigned)sp.minLevel);
       format_spell_detail(sp, detail, sizeof(detail));
-      uint32_t col = (eng.level >= sp.minLevel) ? SPELL_COLS[m % 5] : 0x334155;
+      // Level too low = dark grey; unlocked but not enough mana = greyed out
+      uint32_t col = (eng.level < sp.minLevel) ? 0x334155 : (eng.stats.mana < sp.manaCost ? 0x475569 : SPELL_COLS[m % 5]);
       add_modal_card(body, rowTxt, detail, col, on_magic_action_cb, (int)m);
     }
     add_modal_card(body, LANG_DE ? "Magie erforschen" : "Research Magic",
                    LANG_DE ? "-15 Energie > +15 Mana, +35 XP" : "-15 Energy > +15 Mana, +35 XP",
-                   0x1D4ED8, on_magic_action_cb, 99);
+                   eng.stats.energy < 15 ? 0x475569 : 0x1D4ED8, on_magic_action_cb, 99);
   } else if (tab == TAB_QUEST) {
     if (eng.canClaimStreakBonus()) {
       char sTxt[48];
