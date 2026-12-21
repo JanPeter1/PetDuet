@@ -394,7 +394,7 @@ static void testJsonRuleParser() {
       fileBuf[n] = '\0';
       TamagotchiCoreEngine fullEng;
       CHECK(fullEng.loadRulesJson(fileBuf));
-      CHECK(std::strcmp(fullEng.rules.version, "1.2.2") == 0);
+      CHECK(std::strcmp(fullEng.rules.version, "1.2.3") == 0);
       CHECK(fullEng.rules.foodDefCount == 7);
       CHECK(fullEng.rules.biomeCount == 4);
       CHECK(fullEng.rules.recipeCount == 5);
@@ -879,6 +879,27 @@ static bool loadFileRules(TamagotchiCoreEngine& eng, const char* path) {
   return eng.loadRulesJson(g_rulesBuf);
 }
 
+static void testAwakeEnergyRegen() {
+  TamagotchiCoreEngine eng;
+  CHECK(loadRepoRules(eng));
+  CHECK(eng.rules.energyAwakeRegenFloat > 0.5f);
+  std::strcpy(eng.phase, "Baby");
+  eng.isSleeping = false;
+  eng.stats.energy = 40;
+  eng.stats.hunger = 80;
+  for (int i = 0; i < 20; i++) eng.tick(60);
+  CHECK(eng.stats.energy > 40);          // net positive while fed
+  uint8_t e1 = eng.stats.energy;
+  eng.stats.hunger = 5;                  // starving: no regen, only decay
+  for (int i = 0; i < 20; i++) { eng.stats.hunger = 5; eng.tick(60); }
+  CHECK(eng.stats.energy <= e1);
+  TamagotchiCoreEngine legacy;           // legacy rules: awake energy only decays
+  std::strcpy(legacy.phase, "Baby");
+  legacy.stats.energy = 50; legacy.stats.hunger = 80;
+  for (int i = 0; i < 30; i++) { legacy.stats.hunger = 80; legacy.tick(60); }
+  CHECK(legacy.stats.energy < 50);
+}
+
 static void testLanguageRules() {
   // Slim per-language device files (php_server/rules.<lang>.json) must fit the 36,864 byte OTA buffer
   FILE* f = std::fopen("php_server/rules.de.json", "rb");
@@ -926,6 +947,7 @@ int main() {
   testProgressionEventsAndCoopQuests();
   testCooldownsAndLongJobs();
   testLanguageRules();
+  testAwakeEnergyRegen();
 
   std::printf("[Firmware Unit Tests] Executed: %d assertions | Failed: %d\n",
               g_testsRun, g_testsFailed);

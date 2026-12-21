@@ -2092,12 +2092,21 @@ static void format_job_detail(const EngineJob& job, char* out, size_t cap) {
   if (job.foodRewardQty > 0 && job.foodRewardId[0]) { item_short_name(job.foodRewardId, nm, sizeof(nm)); append_txt(out, cap, ", %s x%u", nm, (unsigned)job.foodRewardQty); }
 }
 
-static void format_recipe_detail(const EngineRecipe& rec, char* out, size_t cap) {
+static bool recipe_has_ingredients(const TamagotchiCoreEngine& eng, const EngineRecipe& rec) {
+  for (uint8_t i = 0; i < rec.ingredientCount; i++) {
+    if (eng.getItemQuantity(rec.ingredients[i].itemId) < rec.ingredients[i].count) return false;
+  }
+  return rec.ingredientCount > 0;
+}
+
+// Ingredients as "have/need" so the player sees what is missing
+static void format_recipe_detail(const TamagotchiCoreEngine& eng, const EngineRecipe& rec, char* out, size_t cap) {
   out[0] = '\0';
   char nm[20];
   for (uint8_t i = 0; i < rec.ingredientCount; i++) {
     item_short_name(rec.ingredients[i].itemId, nm, sizeof(nm));
-    append_txt(out, cap, "%s%s x%u", i ? " + " : "", nm, (unsigned)rec.ingredients[i].count);
+    unsigned have = (unsigned)eng.getItemQuantity(rec.ingredients[i].itemId);
+    append_txt(out, cap, "%s%s %u/%u", i ? " + " : "", nm, have, (unsigned)rec.ingredients[i].count);
   }
   append_txt(out, cap, " > +%u%s", (unsigned)rec.hungerGain, LANG_DE ? "Satt" : "Food");
   if (rec.healthGain) append_txt(out, cap, " +%uHP", (unsigned)rec.healthGain);
@@ -2305,8 +2314,15 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       char rName[28], rowTxt[64], detail[96];
       sanitize_lvgl_text(PICK_RULE_NAME(rec), rName, sizeof(rName));
       snprintf(rowTxt, sizeof(rowTxt), "%s (Lv%u)", rName, (unsigned)rec.minLevel);
-      format_recipe_detail(rec, detail, sizeof(detail));
-      uint32_t col = (eng.level >= rec.minLevel) ? 0x7C2D12 : 0x334155;
+      format_recipe_detail(eng, rec, detail, sizeof(detail));
+      // Ready = orange; known but ingredients missing = greyed out; level too low = dark grey
+      bool levelOk = eng.level >= rec.minLevel;
+      uint32_t col = !levelOk ? 0x1E293B : (recipe_has_ingredients(eng, rec) ? 0x7C2D12 : 0x475569);
+      if (levelOk && !recipe_has_ingredients(eng, rec)) {
+        char tmp[64];
+        snprintf(tmp, sizeof(tmp), "%s %s", rowTxt, LANG_DE ? "- fehlt" : "- missing");
+        snprintf(rowTxt, sizeof(rowTxt), "%s", tmp);
+      }
       add_modal_card_d(body, rowTxt, rec.desc, detail, col, on_bag_action_cb, 100 + (int)r);
     }
   } else if (tab == TAB_SHOP) {

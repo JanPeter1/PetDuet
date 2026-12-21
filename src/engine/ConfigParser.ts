@@ -472,6 +472,7 @@ export interface GameRulesConfig {
   decayRates: {
     hungerDecay: number;
     energyDecay: number;
+    energyAwakeRegen?: number;
     hygieneDecay: number;
     happinessDecay: number;
     healthStarveDecay: number;
@@ -713,6 +714,7 @@ export function parseJsonGameRules(json: any): GameRulesConfig {
     decayRates: {
       hungerDecay: json.stats?.food?.decay_per_tick || 0.25,
       energyDecay: json.stats?.energy?.decay_per_tick || 0.15,
+      energyAwakeRegen: json.stats?.energy?.awake_regen_per_tick || 0,
       hygieneDecay: 0.10,
       happinessDecay: json.stats?.happiness?.decay_per_tick || 0.20,
       healthStarveDecay: json.stats?.health?.starve_decay || 1.5,

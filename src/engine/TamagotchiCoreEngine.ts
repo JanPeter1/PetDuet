@@ -240,7 +240,12 @@ export class TamagotchiCoreEngine {
       stats.hunger = Math.max(0, stats.hunger - hungerDecay);
     }
 
-    if (stats.energy > 0) stats.energy = Math.max(0, stats.energy - decay.energyDecay);
+    {
+      // Awake energy: slow regeneration (not while starving) minus decay
+      const regen = stats.hunger >= decay.starveThreshold ? (decay.energyAwakeRegen || 0) : 0;
+      const net = regen - decay.energyDecay;
+      stats.energy = Math.max(0, Math.min(this.rules.general.maxStatValue, stats.energy + net));
+    }
     if (stats.happiness > 0) stats.happiness = Math.max(0, stats.happiness - decay.happinessDecay);
     if (stats.hygiene > 0) stats.hygiene = Math.max(0, stats.hygiene - decay.hygieneDecay);
 
