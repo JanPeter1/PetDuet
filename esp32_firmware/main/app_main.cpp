@@ -199,6 +199,14 @@ static void on_lan_packet(const NetPacket& pkt) {
   handle_net_packet(pkt, "LAN");
 }
 
+// Network calls (TLS handshake + HTTP) run in the UI loop and block it for 1-5 s, during which
+// touches are lost or delayed. Postpone periodic requests while the player is using the screen
+// (touch within the last 4 s); after 3x the normal interval they run anyway.
+static bool net_may_block_ui(uint32_t sinceLastMs, uint32_t intervalMs) {
+  if (sinceLastMs >= intervalMs * 3U) return true;
+  return lv_disp_get_inactive_time(NULL) >= 4000U;
+}
+
 static void on_relay_packet(const NetPacket& pkt) {
   handle_net_packet(pkt, "NET");
 }
@@ -537,7 +545,8 @@ extern "C" void app_main(void) {
     }
 
     // Periodic PHP Server sync (10s)
-    if (!s_app.offlineMode && (now - lastSyncMs) >= SERVER_SYNC_INTERVAL_MS) {
+    if (!s_app.offlineMode && (now - lastSyncMs) >= SERVER_SYNC_INTERVAL_MS &&
+        net_may_block_ui(now - lastSyncMs, SERVER_SYNC_INTERVAL_MS)) {
       lastSyncMs = now;
       if (cyd_net_sync_php_server(s_app.config, s_app.engine, s_app.friendPet)) {
         s_app.dirtyUi = true;
@@ -545,7 +554,8 @@ extern "C" void app_main(void) {
     }
 
     // Periodic OTA check (15 min)
-    if (!s_app.offlineMode && (now - lastOtaMs) >= OTA_CHECK_INTERVAL_MS) {
+    if (!s_app.offlineMode && (now - lastOtaMs) >= OTA_CHECK_INTERVAL_MS &&
+        net_may_block_ui(now - lastOtaMs, OTA_CHECK_INTERVAL_MS)) {
       lastOtaMs = now;
       char otaMsg[48] = "";
       cyd_net_check_ota(s_app.config, s_app.engine, on_ota_progress, otaMsg, sizeof(otaMsg));
@@ -555,7 +565,8 @@ extern "C" void app_main(void) {
     if ((now - lastSaveMs) >= 120000U) {
       lastSaveMs = now;
       cyd_storage_save_pet(s_app.engine, s_app.recipesCrafted, s_app.jobsCompleted, s_app.spellsCast, s_app.treatsSent);
-      if (!s_app.offlineMode && cyd_net_is_wifi_connected()) {
+      if (!s_app.offlineMode && cyd_net_is_wifi_connected() &&
+          (lv_disp_get_inactive_time(NULL) >= 4000U || (now - s_app.lastCloudSaveMs) >= 360000U)) {
         uint32_t cldTs = 0;
         if (cyd_net_cloud_save(
               s_app.config, s_app.engine,
