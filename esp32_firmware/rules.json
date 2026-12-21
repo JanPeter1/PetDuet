@@ -1,5 +1,5 @@
 {
-  "version": "1.2.2",
+  "version": "1.2.3",
   "engine": "PetDuet-Unified-Rules",
   "meta": {
     "title": "PetDuet Core Game Rules",
@@ -12,7 +12,7 @@
     "food": { "min": 0, "max": 100, "default": 80, "decay_per_tick": 0.25 },
     "health": { "min": 0, "max": 100, "default": 100, "decay_per_tick": 0.0, "starve_decay": 1.5, "sick_decay": 1.0 },
     "happiness": { "min": 0, "max": 100, "default": 75, "decay_per_tick": 0.20 },
-    "energy": { "min": 0, "max": 100, "default": 100, "decay_per_tick": 0.15, "sleep_regen_per_tick": 1.2 },
+    "energy": { "min": 0, "max": 100, "default": 100, "decay_per_tick": 0.15, "awake_regen_per_tick": 0.6, "sleep_regen_per_tick": 1.2 },
     "mana": { "min": 0, "max": 100, "default": 50, "decay_per_tick": 0.0, "regen_per_tick": 0.5 }
   },
   "foods": [

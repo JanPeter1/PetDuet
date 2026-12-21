@@ -2092,12 +2092,21 @@ static void format_job_detail(const EngineJob& job, char* out, size_t cap) {
   if (job.foodRewardQty > 0 && job.foodRewardId[0]) { item_short_name(job.foodRewardId, nm, sizeof(nm)); append_txt(out, cap, ", %s x%u", nm, (unsigned)job.foodRewardQty); }
 }
 
-static void format_recipe_detail(const EngineRecipe& rec, char* out, size_t cap) {
+static bool recipe_has_ingredients(const TamagotchiCoreEngine& eng, const EngineRecipe& rec) {
+  for (uint8_t i = 0; i < rec.ingredientCount; i++) {
+    if (eng.getItemQuantity(rec.ingredients[i].itemId) < rec.ingredients[i].count) return false;
+  }
+  return rec.ingredientCount > 0;
+}
+
+// Ingredients as "have/need" so the player sees what is missing
+static void format_recipe_detail(const TamagotchiCoreEngine& eng, const EngineRecipe& rec, char* out, size_t cap) {
   out[0] = '\0';
   char nm[20];
   for (uint8_t i = 0; i < rec.ingredientCount; i++) {
     item_short_name(rec.ingredients[i].itemId, nm, sizeof(nm));
-    append_txt(out, cap, "%s%s x%u", i ? " + " : "", nm, (unsigned)rec.ingredients[i].count);
+    unsigned have = (unsigned)eng.getItemQuantity(rec.ingredients[i].itemId);
+    append_txt(out, cap, "%s%s %u/%u", i ? " + " : "", nm, have, (unsigned)rec.ingredients[i].count);
   }
   append_txt(out, cap, " > +%u%s", (unsigned)rec.hungerGain, LANG_DE ? "Satt" : "Food");
   if (rec.healthGain) append_txt(out, cap, " +%uHP", (unsigned)rec.healthGain);
@@ -2305,8 +2314,13 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       char rName[28], rowTxt[64], detail[96];
       sanitize_lvgl_text(PICK_RULE_NAME(rec), rName, sizeof(rName));
       snprintf(rowTxt, sizeof(rowTxt), "%s (Lv%u)", rName, (unsigned)rec.minLevel);
-      format_recipe_detail(rec, detail, sizeof(detail));
-      uint32_t col = (eng.level >= rec.minLevel) ? 0x7C2D12 : 0x334155;
+      format_recipe_detail(eng, rec, detail, sizeof(detail));
+      // Ready = orange; known but ingredients missing = greyed out; level too low = dark grey
+      bool levelOk = eng.level >= rec.minLevel;
+      uint32_t col = !levelOk ? 0x1E293B : (recipe_has_ingredients(eng, rec) ? 0x7C2D12 : 0x475569);
+      if (levelOk && !recipe_has_ingredients(eng, rec)) {
+        append_txt(rowTxt, sizeof(rowTxt), " %s", LANG_DE ? "- fehlt" : "- missing");
+      }
       add_modal_card_d(body, rowTxt, rec.desc, detail, col, on_bag_action_cb, 100 + (int)r);
     }
   } else if (tab == TAB_SHOP) {
@@ -2373,7 +2387,8 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       sanitize_lvgl_text(PICK_RULE_NAME(job), jName, sizeof(jName));
       snprintf(rowTxt, sizeof(rowTxt), "%s (Lv%u)", jName, (unsigned)job.minLevel);
       format_job_detail(job, detail, sizeof(detail));
-      uint32_t col = (eng.level >= job.minLevel) ? JOB_COLS[j % 4] : 0x334155;
+      // Level too low = dark grey; unlocked but not enough energy = greyed out
+      uint32_t col = (eng.level < job.minLevel) ? 0x334155 : (eng.stats.energy < job.energyCost ? 0x475569 : JOB_COLS[j % 4]);
       add_modal_card(body, rowTxt, detail, col, on_job_start_cb, (int)j);
     }
   } else if (tab == TAB_MAGIC) {
@@ -2389,12 +2404,13 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       sanitize_lvgl_text(PICK_RULE_NAME(sp), spName, sizeof(spName));
       snprintf(rowTxt, sizeof(rowTxt), "%s (%uMP, Lv%u)", spName, (unsigned)sp.manaCost, (unsigned)sp.minLevel);
       format_spell_detail(sp, detail, sizeof(detail));
-      uint32_t col = (eng.level >= sp.minLevel) ? SPELL_COLS[m % 5] : 0x334155;
+      // Level too low = dark grey; unlocked but not enough mana = greyed out
+      uint32_t col = (eng.level < sp.minLevel) ? 0x334155 : (eng.stats.mana < sp.manaCost ? 0x475569 : SPELL_COLS[m % 5]);
       add_modal_card(body, rowTxt, detail, col, on_magic_action_cb, (int)m);
     }
     add_modal_card(body, LANG_DE ? "Magie erforschen" : "Research Magic",
                    LANG_DE ? "-15 Energie > +15 Mana, +35 XP" : "-15 Energy > +15 Mana, +35 XP",
-                   0x1D4ED8, on_magic_action_cb, 99);
+                   eng.stats.energy < 15 ? 0x475569 : 0x1D4ED8, on_magic_action_cb, 99);
   } else if (tab == TAB_QUEST) {
     if (eng.canClaimStreakBonus()) {
       char sTxt[48];

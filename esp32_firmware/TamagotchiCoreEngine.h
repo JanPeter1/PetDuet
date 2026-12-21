@@ -306,6 +306,7 @@ struct EngineRules {
   uint8_t naturalManaRegen      = 2;
   float hungerDecayFloat        = 1.0f;
   float energyDecayFloat        = 1.0f;
+  float energyAwakeRegenFloat   = 0.0f;   // awake regen per tick (0 = legacy: awake energy only decays)
   float happinessDecayFloat     = 1.0f;
   float healthStarveDecayFloat  = 1.0f;
   float sickDecayFloat          = 1.0f;
@@ -1283,6 +1284,8 @@ public:
               if (std::strcmp(ek, "decay_per_tick") == 0 && ec.readDouble(dv)) {
                 rules.energyDecayFloat = (float)dv;
                 rules.energyDecay = (uint8_t)(dv > 0.0 ? engineMax(1, (int)std::llround(dv)) : 0);
+              } else if (std::strcmp(ek, "awake_regen_per_tick") == 0 && ec.readDouble(dv)) {
+                rules.energyAwakeRegenFloat = (float)dv;
               }
             });
           } else if (std::strcmp(sk, "mana") == 0) {
@@ -2078,12 +2081,24 @@ public:
           stats.energy = (uint8_t)engineMin((int)rules.maxStatValue, (int)stats.energy + gain);
         }
       }
-    } else if (stats.energy > 0) {
-      energyAcc += rules.energyDecayFloat * enerMult;
-      int drop = (int)energyAcc;
-      if (drop > 0) {
-        energyAcc -= (float)drop;
-        stats.energy = (uint8_t)engineMax(0, (int)stats.energy - drop);
+    } else {
+      // Awake: slow regeneration (only while not starving) minus biome/season decay
+      float regen = (stats.hunger >= rules.starveThreshold) ? rules.energyAwakeRegenFloat : 0.0f;
+      float net = regen - rules.energyDecayFloat * enerMult;
+      if (net < 0.0f && stats.energy > 0) {
+        energyAcc += net;
+        int drop = (int)(-energyAcc);
+        if (drop > 0) {
+          energyAcc += (float)drop;
+          stats.energy = (uint8_t)engineMax(0, (int)stats.energy - drop);
+        }
+      } else if (net > 0.0f && stats.energy < rules.maxStatValue) {
+        energyAcc += net;
+        int gain = (int)energyAcc;
+        if (gain > 0) {
+          energyAcc -= (float)gain;
+          stats.energy = (uint8_t)engineMin((int)rules.maxStatValue, (int)stats.energy + gain);
+        }
       }
     }
 
