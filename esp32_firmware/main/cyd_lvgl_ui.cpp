@@ -2319,9 +2319,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       bool levelOk = eng.level >= rec.minLevel;
       uint32_t col = !levelOk ? 0x1E293B : (recipe_has_ingredients(eng, rec) ? 0x7C2D12 : 0x475569);
       if (levelOk && !recipe_has_ingredients(eng, rec)) {
-        char tmp[64];
-        snprintf(tmp, sizeof(tmp), "%s %s", rowTxt, LANG_DE ? "- fehlt" : "- missing");
-        snprintf(rowTxt, sizeof(rowTxt), "%s", tmp);
+        append_txt(rowTxt, sizeof(rowTxt), " %s", LANG_DE ? "- fehlt" : "- missing");
       }
       add_modal_card_d(body, rowTxt, rec.desc, detail, col, on_bag_action_cb, 100 + (int)r);
     }
