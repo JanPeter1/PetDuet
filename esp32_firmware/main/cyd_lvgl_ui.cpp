@@ -1998,7 +1998,8 @@ static void add_stat_row(lv_obj_t* parent, const char* label, int value, int max
 }
 
 // Two-line card: title (what it is) + detail (what it does). Mirrors the simulator's info rows.
-static lv_obj_t* add_modal_card(lv_obj_t* parent, const char* title, const char* detail, uint32_t colHex, lv_event_cb_t cb, int userInt) {
+// desc (optional): flavour text from the per-language rules file, shown as a grey line under the title
+static lv_obj_t* add_modal_card_d(lv_obj_t* parent, const char* title, const char* desc, const char* detail, uint32_t colHex, lv_event_cb_t cb, int userInt) {
   lv_obj_t* btn = lv_btn_create(parent);
   lv_obj_set_width(btn, 268);
   lv_obj_set_height(btn, LV_SIZE_CONTENT);   // detail line may wrap to two lines
@@ -2015,6 +2016,16 @@ static lv_obj_t* add_modal_card(lv_obj_t* parent, const char* title, const char*
   lv_obj_set_style_text_font(t, &lv_font_montserrat_12, 0);
   lv_obj_set_width(t, 258);
   lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  if (desc && desc[0]) {
+    char safeDesc[84];
+    sanitize_lvgl_text(desc, safeDesc, sizeof(safeDesc));
+    lv_obj_t* dl = lv_label_create(btn);
+    lv_label_set_text(dl, safeDesc);
+    lv_obj_set_style_text_font(dl, &lv_font_montserrat_10, 0);
+    lv_obj_set_style_text_color(dl, lv_color_hex(0xCBD5E1), 0);
+    lv_obj_set_width(dl, 258);
+    lv_label_set_long_mode(dl, LV_LABEL_LONG_WRAP);
+  }
   lv_obj_t* d = lv_label_create(btn);
   lv_label_set_text(d, detail);
   lv_obj_set_style_text_font(d, &lv_font_montserrat_10, 0);
@@ -2022,6 +2033,10 @@ static lv_obj_t* add_modal_card(lv_obj_t* parent, const char* title, const char*
   lv_obj_set_width(d, 258);
   lv_label_set_long_mode(d, LV_LABEL_LONG_WRAP);
   return btn;
+}
+
+static lv_obj_t* add_modal_card(lv_obj_t* parent, const char* title, const char* detail, uint32_t colHex, lv_event_cb_t cb, int userInt) {
+  return add_modal_card_d(parent, title, nullptr, detail, colHex, cb, userInt);
 }
 
 // Compact item label for reward/ingredient lists: the id without its prefix ("mat_herb" -> "herb")
@@ -2292,7 +2307,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       snprintf(rowTxt, sizeof(rowTxt), "%s (Lv%u)", rName, (unsigned)rec.minLevel);
       format_recipe_detail(rec, detail, sizeof(detail));
       uint32_t col = (eng.level >= rec.minLevel) ? 0x7C2D12 : 0x334155;
-      add_modal_card(body, rowTxt, detail, col, on_bag_action_cb, 100 + (int)r);
+      add_modal_card_d(body, rowTxt, rec.desc, detail, col, on_bag_action_cb, 100 + (int)r);
     }
   } else if (tab == TAB_SHOP) {
     lv_obj_t* hs = lv_label_create(body);
@@ -2312,7 +2327,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       else if (sh.category == 1) snprintf(eff, sizeof(eff), "%s", LANG_DE ? "Material" : "Material");
       snprintf(detail, sizeof(detail), "%s%u | %s", LANG_DE ? "Besitz x" : "Owned x", (unsigned)eng.getItemQuantity(sh.id), eff);
       uint32_t col = locked ? 0x334155 : (eng.coins >= sh.cost ? 0x854D0E : 0x422006);
-      add_modal_card(body, rowTxt, detail, col, on_bag_action_cb, 200 + (int)s);
+      add_modal_card_d(body, rowTxt, sh.desc, detail, col, on_bag_action_cb, 200 + (int)s);
     }
     for (uint8_t sr = 0; sr < eng.rules.shopRecipeCount; sr++) {
       const EngineShopRecipe& rec = eng.rules.shopRecipes[sr];
@@ -2323,7 +2338,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       else if (eng.level < rec.minLevel) snprintf(rowTxt, sizeof(rowTxt), "%s: %s - Lv%u", LANG_DE ? "Rezept" : "Blueprint", rName, (unsigned)rec.minLevel);
       else snprintf(rowTxt, sizeof(rowTxt), "%s: %s - $%u", LANG_DE ? "Rezept" : "Blueprint", rName, (unsigned)rec.cost);
       uint32_t col = owned ? 0x334155 : ((eng.coins >= rec.cost && eng.level >= rec.minLevel) ? 0x9A3412 : 0x451A03);
-      add_modal_card(body, rowTxt, LANG_DE ? "Schaltet ein Koch-Rezept frei (+30XP)" : "Unlocks a cooking recipe (+30XP)", col, on_bag_action_cb, 300 + (int)sr);
+      add_modal_card_d(body, rowTxt, rec.desc, LANG_DE ? "Schaltet ein Koch-Rezept frei (+30XP)" : "Unlocks a cooking recipe (+30XP)", col, on_bag_action_cb, 300 + (int)sr);
     }
     for (uint8_t ss = 0; ss < eng.rules.shopSpellCount; ss++) {
       const EngineShopSpell& sp = eng.rules.shopSpells[ss];
@@ -2334,7 +2349,7 @@ void cyd_lvgl_open_modal(SubModalTab tab) {
       else if (eng.level < sp.minLevel) snprintf(rowTxt, sizeof(rowTxt), "%s: %s - Lv%u", LANG_DE ? "Buch" : "Tome", spName, (unsigned)sp.minLevel);
       else snprintf(rowTxt, sizeof(rowTxt), "%s: %s - $%u", LANG_DE ? "Buch" : "Tome", spName, (unsigned)sp.cost);
       uint32_t col = owned ? 0x334155 : ((eng.coins >= sp.cost && eng.level >= sp.minLevel) ? 0x581C87 : 0x2E1065);
-      add_modal_card(body, rowTxt, LANG_DE ? "Schaltet einen Zauber frei (+45XP)" : "Unlocks a spell (+45XP)", col, on_bag_action_cb, 400 + (int)ss);
+      add_modal_card_d(body, rowTxt, sp.desc, LANG_DE ? "Schaltet einen Zauber frei (+45XP)" : "Unlocks a spell (+45XP)", col, on_bag_action_cb, 400 + (int)ss);
     }
   } else if (tab == TAB_JOBS) {
     if (s_app->activeJob.running) {

@@ -394,7 +394,7 @@ static void testJsonRuleParser() {
       fileBuf[n] = '\0';
       TamagotchiCoreEngine fullEng;
       CHECK(fullEng.loadRulesJson(fileBuf));
-      CHECK(std::strcmp(fullEng.rules.version, "1.2.1") == 0);
+      CHECK(std::strcmp(fullEng.rules.version, "1.2.2") == 0);
       CHECK(fullEng.rules.foodDefCount == 7);
       CHECK(fullEng.rules.biomeCount == 4);
       CHECK(fullEng.rules.recipeCount == 5);
@@ -870,6 +870,48 @@ static void testCooldownsAndLongJobs() {
   CHECK(!eng.tryUseCooldown(CD_TREAT));
 }
 
+static bool loadFileRules(TamagotchiCoreEngine& eng, const char* path) {
+  FILE* f = std::fopen(path, "rb");
+  if (!f) return false;
+  size_t n = std::fread(g_rulesBuf, 1, sizeof(g_rulesBuf) - 1, f);
+  std::fclose(f);
+  g_rulesBuf[n] = '\0';
+  return eng.loadRulesJson(g_rulesBuf);
+}
+
+static void testLanguageRules() {
+  // Slim per-language device files (php_server/rules.<lang>.json) must fit the 36,864 byte OTA buffer
+  FILE* f = std::fopen("php_server/rules.de.json", "rb");
+  CHECK(f != nullptr);
+  if (f) { std::fseek(f, 0, SEEK_END); CHECK(std::ftell(f) < 30000); std::fclose(f); }
+
+  TamagotchiCoreEngine de;
+  de.descPreferDe = true;
+  CHECK(loadFileRules(de, "php_server/rules.de.json"));
+  CHECK(std::strstr(de.rules.version, "-de") != nullptr);
+  CHECK(de.rules.recipeCount == 5 && de.rules.shopItemCount > 0);
+  CHECK(de.rules.recipes[0].desc[0] != '\0');
+  CHECK(std::strlen(de.rules.recipes[0].desc) <= 63);
+  CHECK(de.rules.progressionActive && de.rules.unlockCount == 17 && de.rules.eventCount == 10);
+
+  TamagotchiCoreEngine en;
+  en.descPreferDe = false;
+  CHECK(loadFileRules(en, "php_server/rules.en.json"));
+  CHECK(std::strstr(en.rules.version, "-en") != nullptr);
+  CHECK(en.rules.recipes[0].desc[0] != '\0');
+  CHECK(std::strcmp(en.rules.recipes[0].desc, de.rules.recipes[0].desc) != 0);
+
+  // Full bilingual file: the preferred language wins regardless of key order
+  TamagotchiCoreEngine fullDe;
+  fullDe.descPreferDe = true;
+  CHECK(loadRepoRules(fullDe));
+  TamagotchiCoreEngine fullEn;
+  fullEn.descPreferDe = false;
+  CHECK(loadRepoRules(fullEn));
+  CHECK(std::strcmp(fullEn.rules.recipes[0].desc, "") != 0);
+  CHECK(std::strcmp(fullDe.rules.recipes[0].desc, fullEn.rules.recipes[0].desc) != 0);
+}
+
 int main() {
   testStartingStateAndInventory();
   testFeedingSatietyAndSickness();
@@ -883,6 +925,7 @@ int main() {
   testAccessoriesAndShopMasks();
   testProgressionEventsAndCoopQuests();
   testCooldownsAndLongJobs();
+  testLanguageRules();
 
   std::printf("[Firmware Unit Tests] Executed: %d assertions | Failed: %d\n",
               g_testsRun, g_testsFailed);

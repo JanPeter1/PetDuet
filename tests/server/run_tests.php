@@ -375,6 +375,21 @@ try {
     $res = httpReq('GET', '/ota_download.php?type=rules');
     check($res['status'] === 200 && str_contains((string)$res['raw'], 'decay'), 'ota_download.php serves rules.json');
 
+    // Per-language device rules (slim, single language)
+    foreach (['en', 'de'] as $l) {
+        $res = httpReq('GET', '/ota_check.php?device=CYD-DEV1&fw_version=9.9.9&rules_version=1.0.0&lang=' . $l);
+        $expSha = $manifestData['rules_' . $l]['sha256'] ?? 'x';
+        check($res['status'] === 200 && ($res['json']['rules_update_available'] ?? false) === true
+            && ($res['json']['rules_sha256'] ?? '') === $expSha
+            && str_contains((string)($res['json']['rules_url'] ?? ''), 'lang=' . $l), "ota_check.php announces rules.$l.json");
+        $dl = httpReq('GET', '/ota_download.php?type=rules&lang=' . $l);
+        check($dl['status'] === 200 && hash('sha256', (string)$dl['raw']) === $expSha && !str_contains((string)$dl['raw'], '_de"'), "ota_download.php serves rules.$l.json matching manifest sha");
+        $same = httpReq('GET', '/ota_check.php?device=CYD-DEV1&fw_version=9.9.9&lang=' . $l . '&rules_version=' . urlencode($manifestData['rules_' . $l]['latest_version'] ?? ''));
+        check(($same['json']['rules_update_available'] ?? true) === false, "ota_check.php no rules update when $l file is current");
+    }
+    $res = httpReq('GET', '/ota_check.php?device=CYD-DEV1&fw_version=9.9.9&lang=de&rules_version=' . urlencode($manifestData['rules']['latest_version'] ?? ''));
+    check(($res['json']['rules_update_available'] ?? false) === true, 'ota_check.php re-downloads when full rules are installed but lang requested');
+
     $res = httpReq('HEAD', '/ota_download.php?type=rules');
     check($res['status'] === 200, 'ota_download.php HEAD rules returns 200');
 
